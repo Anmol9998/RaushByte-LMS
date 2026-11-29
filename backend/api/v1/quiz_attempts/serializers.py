@@ -3,18 +3,17 @@ from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import extend_schema_field
 
 from quizzes.models import QuizAttempt, Quiz
-from users.models import CustomUser
 
 
 class QuizAttemptSerializer(serializers.ModelSerializer):
     id = serializers.SerializerMethodField()
 
     student = serializers.PrimaryKeyRelatedField(
-        queryset=CustomUser.objects.all()
+        read_only=True,
     )
 
     quiz = serializers.PrimaryKeyRelatedField(
-        queryset=Quiz.objects.all()
+        queryset=Quiz.objects.all(),
     )
 
     class Meta:
@@ -31,20 +30,33 @@ class QuizAttemptSerializer(serializers.ModelSerializer):
 
         read_only_fields = [
             "id",
+            "student",
+            "status",
             "started_at",
+            "submitted_at",
+            "score",
         ]
 
     @extend_schema_field(OpenApiTypes.STR)
     def get_id(self, obj):
         return str(obj.id)
 
+    def validate(self, attrs):
+        if self.instance:
+
+            if "quiz" in attrs and attrs["quiz"] != self.instance.quiz:
+                raise serializers.ValidationError(
+                    {"quiz": "The quiz of an existing attempt cannot be changed."}
+                )
+
+        return attrs
+
     def to_representation(self, instance):
         data = super().to_representation(instance)
 
         data["student"] = {
             "id": str(instance.student.id),
-            "name": instance.student.get_full_name()
-            or instance.student.username,
+            "name": (instance.student.get_full_name() or instance.student.username),
         }
 
         data["quiz"] = {

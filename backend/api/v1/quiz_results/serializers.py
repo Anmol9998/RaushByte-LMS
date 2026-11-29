@@ -2,15 +2,11 @@ from rest_framework import serializers
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import extend_schema_field
 
-from quizzes.models import QuizResult, QuizAttempt
+from quizzes.models import QuizResult
 
 
 class QuizResultSerializer(serializers.ModelSerializer):
     id = serializers.SerializerMethodField()
-
-    quiz_attempt = serializers.PrimaryKeyRelatedField(
-        queryset=QuizAttempt.objects.all()
-    )
 
     class Meta:
         model = QuizResult
@@ -27,10 +23,7 @@ class QuizResultSerializer(serializers.ModelSerializer):
             "completed_at",
         ]
 
-        read_only_fields = [
-            "id",
-            "completed_at",
-        ]
+        read_only_fields = fields
 
     @extend_schema_field(OpenApiTypes.STR)
     def get_id(self, obj):
@@ -41,8 +34,10 @@ class QuizResultSerializer(serializers.ModelSerializer):
 
         data["quiz_attempt"] = {
             "id": str(instance.quiz_attempt.id),
-            "student": instance.quiz_attempt.student.get_full_name()
-            or instance.quiz_attempt.student.username,
+            "student": (
+                instance.quiz_attempt.student.get_full_name()
+                or instance.quiz_attempt.student.username
+            ),
             "quiz": instance.quiz_attempt.quiz.title,
         }
 

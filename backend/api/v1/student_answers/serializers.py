@@ -12,12 +12,13 @@ class StudentAnswerSerializer(serializers.ModelSerializer):
         queryset=QuizAttempt.objects.all()
     )
 
-    question = serializers.PrimaryKeyRelatedField(
-        queryset=Question.objects.all()
-    )
+    question = serializers.PrimaryKeyRelatedField(queryset=Question.objects.all())
 
-    selected_option = serializers.PrimaryKeyRelatedField(
-        queryset=Option.objects.all()
+    selected_options = serializers.PrimaryKeyRelatedField(
+        queryset=Option.objects.all(),
+        many=True,
+        required=False,
+        allow_empty=True,
     )
 
     class Meta:
@@ -26,7 +27,7 @@ class StudentAnswerSerializer(serializers.ModelSerializer):
             "id",
             "quiz_attempt",
             "question",
-            "selected_option",
+            "selected_options",
             "is_correct",
             "marks_obtained",
             "answered_at",
@@ -44,28 +45,58 @@ class StudentAnswerSerializer(serializers.ModelSerializer):
         return str(obj.id)
 
     def validate(self, attrs):
-        question = attrs["question"]
-        option = attrs["selected_option"]
+        question = attrs.get("question", getattr(self.instance, "question", None))
+        quiz_attempt = attrs.get(
+            "quiz_attempt",
+            getattr(self.instance, "quiz_attempt", None),
+        )
+        selected_options = attrs.get(
+            "selected_options",
+            list(self.instance.selected_options.all()) if self.instance else [],
+        )
 
-        if option.question != question:
-            raise serializers.ValidationError(
-                "Selected option does not belong to this question."
-            )
+        if quiz_attempt and question:
+            if question.quiz_id != quiz_attempt.quiz_id:
+                raise serializers.ValidationError(
+                    "This question does not belong to the attempt's quiz."
+                )
+
+            if quiz_attempt.status != "in_progress":
+                raise serializers.ValidationError(
+                    "Answers can only be saved for an in-progress attempt."
+                )
+
+        for option in selected_options:
+            if option.question_id != question.id:
+                raise serializers.ValidationError(
+                    "Every selected option must belong to this question."
+                )
+
+            if not option.is_active:
+                raise serializers.ValidationError(
+                    "Inactive options cannot be selected."
+                )
 
         return attrs
 
     def create(self, validated_data):
-        question = validated_data["question"]
-        option = validated_data["selected_option"]
+        selected_options = validated_data.pop("selected_options", [])
+        answer = StudentAnswer.objects.create(**validated_data)
+        answer.selected_options.set(selected_options)
+        return answer
 
-        validated_data["is_correct"] = option.is_correct
+    def update(self, instance, validated_data):
+        selected_options = validated_data.pop("selected_options", None)
 
-        if option.is_correct:
-            validated_data["marks_obtained"] = question.marks
-        else:
-            validated_data["marks_obtained"] = 0
+        for attr, value in validated_data.items():
+            setattr(instance, attr, value)
 
-        return super().create(validated_data)
+        instance.save()
+
+        if selected_options is not None:
+            instance.selected_options.set(selected_options)
+
+        return instance
 
     def to_representation(self, instance):
         data = super().to_representation(instance)
@@ -77,9 +108,12 @@ class StudentAnswerSerializer(serializers.ModelSerializer):
             "question_text": instance.question.question_text,
         }
 
-        data["selected_option"] = {
-            "id": str(instance.selected_option.id),
-            "option_text": instance.selected_option.option_text,
-        }
+        data["selected_options"] = [
+            {
+                "id": str(option.id),
+                "option_text": option.option_text,
+            }
+            for option in instance.selected_options.all()
+        ]
 
         return data

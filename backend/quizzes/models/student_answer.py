@@ -18,9 +18,9 @@ class StudentAnswer(models.Model):
         related_name="student_answers",
     )
 
-    selected_option = models.ForeignKey(
+    selected_options = models.ManyToManyField(
         Option,
-        on_delete=models.CASCADE,
+        blank=True,
         related_name="selected_by_students",
     )
 

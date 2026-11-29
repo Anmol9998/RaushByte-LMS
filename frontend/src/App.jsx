@@ -1,4 +1,3 @@
-
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 import { AuthProvider } from "./context/AuthContext";
 
@@ -8,6 +7,7 @@ import Login from "./pages/auth/Login";
 import Dashboard from "./pages/student/Dashboard";
 import CourseDetails from "./pages/student/CourseDetails";
 import AdminDashboard from "./pages/admin/AdminDashboard";
+import TakeQuiz from "./pages/student/TakeQuiz";
 
 import ProtectedRoute from "./components/common/ProtectedRoute";
 import MainLayout from "./layouts/MainLayout";
@@ -52,6 +52,15 @@ function App() {
             element={
               <ProtectedRoute adminOnly>
                 <AdminDashboard />
+              </ProtectedRoute>
+            }
+          />
+
+          <Route
+            path="/quizzes/:quizId"
+            element={
+              <ProtectedRoute>
+                <TakeQuiz />
               </ProtectedRoute>
             }
           />
