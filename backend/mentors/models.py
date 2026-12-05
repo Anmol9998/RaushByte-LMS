@@ -191,3 +191,96 @@ class MentorProfile(TimeStampedSoftDeleteModel):
 
     def __str__(self):
         return f"{self.user.get_full_name() or self.user.username} - {self.designation or 'Mentor'}"
+
+class MentorSession(TimeStampedSoftDeleteModel):
+    STATUS_CHOICES = [
+        ("SCHEDULED", "Scheduled"),
+        ("RESCHEDULED", "Rescheduled"),
+        ("LIVE", "Live"),
+        ("COMPLETED", "Completed"),
+        ("CANCELLED", "Cancelled"),
+    ]
+    MEETING_PLATFORM_CHOICES = [
+        ("google_meet", "Google Meet"),
+        ("zoom", "Zoom"),
+        ("teams", "Microsoft Teams"),
+        ("other", "Other"),
+    ]
+
+    mentor = models.ForeignKey(
+        User, on_delete=models.CASCADE,
+        related_name="mentor_sessions", limit_choices_to={"role": "mentor"},
+    )
+    title = models.CharField(max_length=200)
+    description = models.TextField(blank=True)
+    course = models.ForeignKey(
+        Course, on_delete=models.SET_NULL, null=True, blank=True, related_name="sessions",
+    )
+    batch = models.ForeignKey(
+        "internship_batches.InternshipBatch", on_delete=models.SET_NULL,
+        null=True, blank=True, related_name="sessions",
+    )
+    module_id = models.CharField(max_length=100, blank=True)
+    lesson_id = models.CharField(max_length=100, blank=True)
+
+    scheduled_at = models.DateTimeField()
+    duration_minutes = models.PositiveIntegerField(default=60)
+    meeting_platform = models.CharField(
+        max_length=20, choices=MEETING_PLATFORM_CHOICES, default="google_meet",
+    )
+    meeting_url = models.URLField(max_length=500, blank=True)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="SCHEDULED")
+    recording_url = models.URLField(max_length=500, blank=True)
+    started_at = models.DateTimeField(null=True, blank=True)
+    ended_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = "mentor_sessions"
+        ordering = ["-scheduled_at"]
+        verbose_name = "Mentor Session"
+        verbose_name_plural = "Mentor Sessions"
+
+    def __str__(self):
+        return f"{self.title} ({self.status})"
+
+
+class BatchStudent(TimeStampedSoftDeleteModel):
+    batch = models.ForeignKey(
+        "internship_batches.InternshipBatch", on_delete=models.CASCADE,
+        related_name="mentor_batch_students",
+    )
+    student = models.ForeignKey(
+        User, on_delete=models.CASCADE,
+        related_name="mentor_batch_enrollments", limit_choices_to={"role": "student"},
+    )
+    joined_at = models.DateTimeField(auto_now_add=True)
+    is_active = models.BooleanField(default=True)
+    class Meta:
+        db_table = "mentor_batch_students"
+        unique_together = [("batch", "student")]
+        ordering = ["-joined_at"]
+        verbose_name = "Batch Student"
+        verbose_name_plural = "Batch Students"
+    def __str__(self):
+        return f"{self.student.get_full_name() or self.student.username} -> {self.batch.batch_name}"
+
+
+class BatchAnnouncement(TimeStampedSoftDeleteModel):
+    batch = models.ForeignKey(
+        "internship_batches.InternshipBatch", on_delete=models.CASCADE,
+        related_name="mentor_announcements",
+    )
+    title = models.CharField(max_length=200)
+    content = models.TextField()
+    is_published = models.BooleanField(default=False)
+    created_by = models.ForeignKey(
+        User, on_delete=models.CASCADE,
+        related_name="created_batch_announcements", limit_choices_to={"role": "mentor"},
+    )
+    class Meta:
+        db_table = "mentor_batch_announcements"
+        ordering = ["-created_at"]
+        verbose_name = "Batch Announcement"
+        verbose_name_plural = "Batch Announcements"
+    def __str__(self):
+        return f"{self.title} - {self.batch.batch_name}"
