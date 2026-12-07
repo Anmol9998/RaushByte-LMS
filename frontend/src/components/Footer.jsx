@@ -45,7 +45,7 @@ function Footer() {
                         &copy; {currentYear} RaushByte Learn. All rights reserved.
                     </p>
 
-                    <a href="#home" className="footer-back-to-top">
+                    <a href="#home" className="footer-back-to-top"ß>
                         Back to top <span aria-hidden="true">&uarr;</span>
                     </a>
                 </div>

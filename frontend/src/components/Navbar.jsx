@@ -3,7 +3,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import "./Navbar.css";
 
-function Navbar() {
+function Navbar({ className = "" }) {
     const [menuOpen, setMenuOpen] = useState(false);
 
     const closeMenu = () => {
@@ -11,7 +11,7 @@ function Navbar() {
     };
 
     return (
-        <header className="navbar">
+        <header className={`navbar ${className}`}>
             <Link to="/" className="navbar-brand" onClick={closeMenu}>
                 <span className="brand-logo">R</span>
                 <span className="brand-name">RaushByte Learn</span>
