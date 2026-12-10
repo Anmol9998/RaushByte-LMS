@@ -24,8 +24,9 @@ urlpatterns = [
     re_path(r"progress/", include("api.v1.progress.urls")),
     re_path(r"lesson-completions/", include("api.v1.lesson_completions.urls")),
     re_path(r"assignment-completions/", include("api.v1.assignment_completions.urls")),
-    re_path(r"quiz-completions/", include("api.v1.quiz_completions.urls"),
-),
+    re_path(r"quiz-completions/", include("api.v1.quiz_completions.urls")),
+    re_path(r"certificates/", include("api.v1.certificates.urls")),
+
     
     # OpenAPI Schema
     re_path(
