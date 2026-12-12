@@ -30,7 +30,7 @@ const emptyForm = {
     is_active: true,
 };
 
-function CourseManagement({ onManageContent }) {
+function CourseManagement() {
     const [courses, setCourses] = useState([]);
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
@@ -374,13 +374,6 @@ function CourseManagement({ onManageContent }) {
                                             <div className="cm-actions">
                                                 <button
                                                     type="button"
-                                                    title="Manage course content"
-                                                    onClick={() => onManageContent(course.id)}
-                                                >
-                                                    <BookOpen size={16} />
-                                                </button>
-                                                <button
-                                                    type="button"
                                                     title="Edit course"
                                                     onClick={() => openEditModal(course)}
                                                 >
@@ -553,4 +546,3 @@ function CourseManagement({ onManageContent }) {
 }
 
 export default CourseManagement;
-

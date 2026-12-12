@@ -31,6 +31,7 @@ function Login() {
         setMessage("");
     };
 
+
     const handleSubmit = async (event) => {
         event.preventDefault();
 
@@ -68,12 +69,13 @@ function Login() {
             } else if (error.non_field_errors) {
                 setMessage(error.non_field_errors[0]);
             } else {
-                setMessage("Unable to log in. Please try again.");
+                setMessage(error.message || "Unable to log in. Please try again.");
             }
         } finally {
             setIsLoading(false);
         }
     };
+
 
     return (
         <main className="login-page">
@@ -218,3 +220,4 @@ function Login() {
 }
 
 export default Login;
+

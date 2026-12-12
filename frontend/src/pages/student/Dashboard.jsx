@@ -1,14 +1,6 @@
 
-import ExploreCourses from "./ExploreCourses";
-
-import { getMyEnrollments } from "../../services/modules/enrollment.service";
-
 import { useEffect, useState } from "react";
-import { Link, useNavigate, useLocation } from "react-router-dom";
-
-import CourseCard from "../../components/common/CourseCard";
-import "../../components/home/FeaturedCourses.css";
-
+import { Link, useNavigate } from "react-router-dom";
 import {
     BookOpen,
     Bell,
@@ -17,399 +9,179 @@ import {
     LogOut,
 } from "lucide-react";
 
-import { useAuth } from "../../context/AuthContext";
+import {getCourses} from "../../services/modules/courses.service";
 import "./Dashboard.css";
-
 
 function Dashboard() {
     const navigate = useNavigate();
-    const { user, logout } = useAuth();
 
-    const location = useLocation();
+    const storedUser = JSON.parse(localStorage.getItem("user") || "{}");
+    const user = storedUser.user || storedUser;
 
-    const [activeSection, setActiveSection] = useState(
-        location.state?.activeSection || "overview"
-    );
-    const [enrollments, setEnrollments] = useState([]);
-    const [enrollmentLoading, setEnrollmentLoading] = useState(true);
-    const [enrollmentError, setEnrollmentError] = useState("");
+    const [courses, setCourses] = useState([]);
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState("");
 
-
-    // Fetch enrolled courses
     useEffect(() => {
-        async function loadEnrollments() {
+        async function fetchCourses() {
             try {
-                setEnrollmentLoading(true);
-                setEnrollmentError("");
+                setLoading(true);
+                setError("");
 
-                const data = await getMyEnrollments();
+                const data = await getCourses();
 
-                const enrollmentList = Array.isArray(data)
-                    ? data
-                    : data.results || [];
-
-                setEnrollments(
-                    enrollmentList.filter(
-                        (enrollment) => enrollment.is_active !== false
-                    )
-                );
-
-            } catch (error) {
-                console.error("Failed to load enrolled courses:", error);
-                setEnrollmentError(
-                    "Unable to load your enrolled courses."
-                );
+                // Supports both array and paginated API responses
+                setCourses(Array.isArray(data) ? data : data.results || []);
+            } catch (err) {
+                console.error("Course fetching error:", err);
+                setError("Unable to load courses. Please try again.");
             } finally {
-                setEnrollmentLoading(false);
+                setLoading(false);
             }
         }
 
-        loadEnrollments();
+        fetchCourses();
     }, []);
 
-
-    // Logout
     const handleLogout = () => {
-        logout();
-        navigate("/", { replace: true });
+        localStorage.removeItem("user");
+        localStorage.removeItem("access");
+        localStorage.removeItem("refresh");
+
+        navigate("/login", { replace: true });
     };
-
-
-    // Reusable enrolled course cards
-    const renderMyCourses = () => {
-        if (enrollmentLoading) {
-            return (
-                <div className="dashboard-empty">
-                    Loading your courses...
-                </div>
-            );
-        }
-
-        if (enrollmentError) {
-            return (
-                <div className="dashboard-empty">
-                    <p>{enrollmentError}</p>
-                </div>
-            );
-        }
-
-        if (enrollments.length === 0) {
-            return (
-                <div className="dashboard-empty">
-                    <BookOpen size={34} />
-                    <h3>No courses yet</h3>
-                    <p>
-                        Explore available courses and enroll to start learning.
-                    </p>
-
-                    <button
-                        className="dashboard-cta"
-                        onClick={() => setActiveSection("explore")}
-                    >
-                        Explore Courses
-                    </button>
-                </div>
-            );
-        }
-
-        return (
-            <div className="my-courses-grid">
-                {enrollments.map((enrollment) => (
-                    <article
-                        className="course-card"
-                        key={enrollment.id}
-                    >
-                        <CourseCard
-                            course={{
-                                title: enrollment.course_title,
-                                description:
-                                    "Continue learning and build your skills.",
-                                category: "Enrolled Course",
-                                level: "All levels",
-                                duration: "Self-paced",
-                                color: "blue",
-                                icon: "📚",
-                            }}
-                            actionLabel="Continue Learning"
-                            onAction={() =>
-                                navigate(`/courses/${enrollment.course}`, {
-                                    state: { from: "my-courses" },
-                                })
-                            }
-                        />
-                    </article>
-                ))}
-            </div>
-        );
-    };
-
 
     return (
         <main className="dashboard-page">
-
-            {/* Sidebar */}
             <aside className="dashboard-sidebar">
-
                 <Link to="/" className="dashboard-brand">
                     RaushByte <strong>Learn</strong>
                 </Link>
 
                 <nav className="dashboard-nav">
-
-                    <a
-                        href="#overview"
-                        className={
-                            activeSection === "overview" ? "active" : ""
-                        }
-                        onClick={() => setActiveSection("overview")}
-                    >
-                        <BookOpen size={19} />
-                        Overview
+                    <a href="#overview" className="active">
+                        <BookOpen size={19} /> Overview
                     </a>
 
-                    <a
-                        href="#explore"
-                        className={
-                            activeSection === "explore" ? "active" : ""
-                        }
-                        onClick={() => setActiveSection("explore")}
-                    >
-                        <BookOpen size={19} />
-                        Explore Courses
+                    <a href="#courses">
+                        <BookOpen size={19} /> My Courses
                     </a>
 
-                    <a
-                        href="#courses"
-                        className={
-                            activeSection === "courses" ? "active" : ""
-                        }
-                        onClick={() => setActiveSection("courses")}
-                    >
-                        <BookOpen size={19} />
-                        My Courses
+                    <a href="#certificates">
+                        <Award size={19} /> Certificates
                     </a>
 
-                    <a
-                        href="#certificates"
-                        onClick={() => setActiveSection("certificates")}
-                        className={
-                            activeSection === "certificates" ? "active" : ""
-                        }
-                    >
-                        <Award size={19} />
-                        Certificates
+                    <a href="#profile">
+                        <UserRound size={19} /> My Profile
                     </a>
-
-                    <a
-                        href="#profile"
-                        onClick={() => setActiveSection("profile")}
-                        className={
-                            activeSection === "profile" ? "active" : ""
-                        }
-                    >
-                        <UserRound size={19} />
-                        My Profile
-                    </a>
-
                 </nav>
 
-                <button
-                    className="dashboard-logout"
-                    onClick={handleLogout}
-                >
-                    <LogOut size={19} />
-                    Log out
+                <button className="dashboard-logout" onClick={handleLogout}>
+                    <LogOut size={19} /> Log out
                 </button>
-
             </aside>
 
+            <section className="dashboard-main" id="overview">
+                <header className="dashboard-header">
+                    <div>
+                        <p className="dashboard-eyebrow">STUDENT SPACE</p>
 
-            {/* Main Dashboard */}
-            <section className="dashboard-main">
+                        <h1>
+                            Welcome back,{" "}
+                            {user.first_name || user.username || "Learner"}!
+                        </h1>
 
-                {/* Explore Courses */}
-                {activeSection === "explore" ? (
-                    <ExploreCourses />
-                ) : activeSection === "overview" ? (
+                        <p>Ready to continue your learning journey?</p>
+                    </div>
 
-                    <>
-                        {/* Header */}
-                        <header className="dashboard-header">
-
-                            <div>
-                                <p className="dashboard-eyebrow">
-                                    STUDENT SPACE
-                                </p>
-
-                                <h1>
-                                    Welcome back,{" "}
-                                    {user?.first_name ||
-                                        user?.username ||
-                                        "Learner"}!
-                                </h1>
-
-                                <p>
-                                    Ready to continue your learning journey?
-                                </p>
-                            </div>
-
-                            <button
-                                className="dashboard-notifications"
-                                aria-label="Notifications"
-                            >
-                                <Bell size={21} />
-                            </button>
-
-                        </header>
-
-
-                        {/* Welcome Section */}
-                        <section className="dashboard-welcome">
-
-                            <div>
-                                <span>YOUR LEARNING JOURNEY</span>
-
-                                <h2>Learn something new today.</h2>
-
-                                <p>
-                                    Explore courses, develop your skills,
-                                    and keep moving forward.
-                                </p>
-
-                                <button
-                                    className="dashboard-cta"
-                                    onClick={() =>
-                                        setActiveSection("explore")
-                                    }
-                                >
-                                    Explore learning
-                                </button>
-                            </div>
-
-                            <BookOpen
-                                size={90}
-                                strokeWidth={1.2}
-                            />
-
-                        </section>
-
-
-                        {/* Dashboard Statistics */}
-                        <section className="dashboard-stats">
-
-                            <article>
-                                <BookOpen size={24} />
-
-                                <h3>
-                                    {enrollmentLoading
-                                        ? "..."
-                                        : enrollments.length}
-                                </h3>
-
-                                <p>Enrolled courses</p>
-                            </article>
-
-                            <article>
-                                <Award size={24} />
-
-                                <h3>0</h3>
-
-                                <p>Certificates earned</p>
-                            </article>
-
-                            <article>
-                                <UserRound size={24} />
-
-                                <h3>{user?.role || "Student"}</h3>
-
-                                <p>Account role</p>
-                            </article>
-
-                        </section>
-
-
-                        {/* My Learning Preview */}
-                        <section
-                            className="dashboard-courses"
-                            id="courses"
-                        >
-
-                            <div>
-                                <h2>My Learning</h2>
-
-                                <p>
-                                    Continue learning from your enrolled courses.
-                                </p>
-                            </div>
-
-                            {renderMyCourses()}
-
-                        </section>
-
-                    </>
-
-                ) : activeSection === "courses" ? (
-
-                    /* My Courses */
-                    <section
-                        className="dashboard-courses"
-                        id="courses"
+                    <button
+                        className="dashboard-notifications"
+                        aria-label="Notifications"
                     >
+                        <Bell size={21} />
+                    </button>
+                </header>
 
-                        <div>
-                            <h2>My Courses</h2>
+                <section className="dashboard-welcome">
+                    <div>
+                        <span>YOUR LEARNING JOURNEY</span>
+                        <h2>Learn something new today.</h2>
 
-                            <p>
-                                Continue learning from your enrolled courses.
-                            </p>
-                        </div>
+                        <p>
+                            Explore courses, develop your skills, and keep moving forward.
+                        </p>
 
-                        {renderMyCourses()}
+                        <a href="#courses" className="dashboard-cta">
+                            Explore learning
+                        </a>
+                    </div>
 
-                    </section>
+                    <BookOpen size={90} strokeWidth={1.2} />
+                </section>
 
-                ) : activeSection === "certificates" ? (
+                <section className="dashboard-stats">
+                    <article>
+                        <BookOpen size={24} />
+                        <h3>{courses.length}</h3>
+                        <p>Available courses</p>
+                    </article>
 
-                    /* Certificates */
-                    <section className="dashboard-courses">
-                        <h2>My Certificates</h2>
+                    <article>
+                        <Award size={24} />
+                        <h3>0</h3>
+                        <p>Certificates earned</p>
+                    </article>
 
+                    <article>
+                        <UserRound size={24} />
+                        <h3>{user.role || "Student"}</h3>
+                        <p>Account role</p>
+                    </article>
+                </section>
+
+                <section className="dashboard-courses" id="courses">
+                    <div>
+                        <h2>Available Courses</h2>
+                        <p>Explore courses and start learning.</p>
+                    </div>
+
+                    {loading ? (
                         <div className="dashboard-empty">
-                            <Award size={34} />
-
-                            <h3>No certificates yet</h3>
-
-                            <p>
-                                Your earned certificates will appear here.
-                            </p>
+                            <p>Loading courses...</p>
                         </div>
-                    </section>
-
-                ) : activeSection === "profile" ? (
-
-                    /* Profile */
-                    <section className="dashboard-courses">
-                        <h2>My Profile</h2>
-
+                    ) : error ? (
                         <div className="dashboard-empty">
-                            <UserRound size={34} />
-
-                            <h3>
-                                {user?.first_name || user?.username || "Student"}
-                            </h3>
-
-                            <p>{user?.email}</p>
-
-                            <p>
-                                Role: {user?.role || "Student"}
-                            </p>
+                            <p>{error}</p>
+                            <button onClick={() => window.location.reload()}>
+                                Try again
+                            </button>
                         </div>
-                    </section>
+                    ) : courses.length === 0 ? (
+                        <div className="dashboard-empty">
+                            <BookOpen size={34} />
+                            <h3>No courses available</h3>
+                            <p>New courses will appear here when they are published.</p>
+                        </div>
+                    ) : (
+                        <div className="dashboard-course-list">
+                            {courses.map((course) => (
+                                <article
+                                    className="dashboard-course-card"
+                                    key={course.id || course._id}
+                                >
+                                    <BookOpen size={28} />
 
-                ) : null}
+                                    <h3>{course.title || course.name || "Untitled Course"}</h3>
 
+                                    <p>
+                                        {course.description || "Explore this course and start learning."}
+                                    </p>
+                                </article>
+                            ))}
+                        </div>
+                    )}
+                </section>
             </section>
-
         </main>
     );
 }
