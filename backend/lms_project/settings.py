@@ -27,12 +27,12 @@ if not SECRET_KEY:
 
 
 raw_allowed_hosts = os.getenv(
-    'ALLOWED_HOSTS', 
+    'ALLOWED_HOSTS',
     'localhost,'
 )
 ALLOWED_HOSTS = [
-    host.strip() 
-    for host in raw_allowed_hosts.split(',') 
+    host.strip()
+    for host in raw_allowed_hosts.split(',')
     if host.strip()
 ]
 # Render runs Django behind a proxy
@@ -66,12 +66,14 @@ INSTALLED_APPS = [
     # PROJECT APPS
     "users",
     "courses",
+    "enrollments",
     "assignments",
     "quizzes",
     "progress",
     "certificates",
     "internship_batches",
-    "mentors",
+    "submissions",
+    "enrollments",
 ]
 
 MIDDLEWARE = [
@@ -222,11 +224,12 @@ REST_FRAMEWORK = {
         "rest_framework_simplejwt.authentication.JWTAuthentication",
     ),
     "DEFAULT_PERMISSION_CLASSES": (
-        # if needed  
+        # if needed
         # Allow get requests for unauthenticated users, but require authentication for other methods
         # 'rest_framework.permissions.IsAuthenticatedOrReadOnly',
         "rest_framework.permissions.IsAuthenticated",
     ),
+
     "DEFAULT_PAGINATION_CLASS": "rest_framework.pagination.PageNumberPagination",
     "PAGE_SIZE": 20,
 }
@@ -240,7 +243,7 @@ SIMPLE_JWT = {
     'AUTH_HEADER_TYPES': ('Bearer',),
 
     'SIGNING_KEY': os.getenv(
-        'SIMPLE_JWT_SIGNING_KEY', 
+        'SIMPLE_JWT_SIGNING_KEY',
          SECRET_KEY
     ),
 }
@@ -258,7 +261,6 @@ SPECTACULAR_SETTINGS = {
     - Modules and lessons
     - Student enrollment
     - Assessments
-    - Progress tracking
     """,
     "VERSION": "1.0.0",
     "SERVE_INCLUDE_SCHEMA": False,
@@ -272,7 +274,7 @@ else:
 
 
 raw_origins = os.getenv(
-    'CORS_ALLOWED_ORIGINS', 
+    'CORS_ALLOWED_ORIGINS',
     'http://localhost:5173'
 )
 
@@ -300,3 +302,7 @@ LOGGING = {
         },
     },
 }
+
+# File Upload Settings
+DATA_UPLOAD_MAX_MEMORY_SIZE = 550 * 1024 * 1024  # 550 MB
+FILE_UPLOAD_MAX_MEMORY_SIZE = 50 * 1024 * 1024   # 50 MB

@@ -1,47 +1,16 @@
 
-const API_BASE_URL =
-  import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000/api";
-
-// Authentication
-export async function registerUser(formData) {
-  const response = await fetch(`${API_BASE_URL}/auth/register/`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify(formData),
-  });
-
-  const data = await response.json();
-
-  if (!response.ok) throw data;
-
-  return data;
-}
-
-export async function loginUser(formData) {
-  const response = await fetch(`${API_BASE_URL}/auth/login/`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify(formData),
-  });
-
-  const data = await response.json();
-
-  if (!response.ok) throw data;
-
-  return data;
-}
+export const API_BASE_URL =
+  import.meta.env.VITE_API_BASE_URL ||
+  "http://127.0.0.1:8000/api/v1";
 
 // Common authorization headers
-function getAuthHeaders() {
+
+export function getAuthHeaders(isFormData = false) {
   const token = localStorage.getItem("access");
 
   return {
-    "Content-Type": "application/json",
-    Authorization: `Bearer ${token}`,
+    ...(!isFormData && { "Content-Type": "application/json" }),
+    ...(token && { Authorization: `Bearer ${token}` }),
   };
 }
 
