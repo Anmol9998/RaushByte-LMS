@@ -25,6 +25,7 @@ class StandardPagination(PageNumberPagination):
 )
 class AssignmentListCreateView(APIView):
     permission_classes = [IsMentor]
+    serializer_class = AssignmentSerializer
 
     def get(self, request):
         assignments = Assignment.objects.filter(created_by=request.user, is_deleted=False).order_by("-created_at")
@@ -48,6 +49,7 @@ class AssignmentListCreateView(APIView):
 class AssignmentDetailView(APIView):
     permission_classes = [IsMentor, IsAssignmentOwner]
     lookup_url_kwarg = "assignment_id"
+    serializer_class = AssignmentSerializer
 
     def get_object(self, assignment_id):
         try:
@@ -117,6 +119,7 @@ class AssignmentCloseView(APIView):
 @extend_schema(summary="List student submissions", tags=["Mentor Assignments"])
 class AssignmentSubmissionsView(APIView):
     permission_classes = [IsMentor, IsAssignmentOwner]
+    serializer_class = AssignmentSubmissionSerializer
 
     def get(self, request, assignment_id):
         try:
@@ -132,6 +135,7 @@ class AssignmentSubmissionsView(APIView):
 @extend_schema(summary="View submission", tags=["Mentor Assignments"])
 class AssignmentSubmissionDetailView(APIView):
     permission_classes = [IsMentor, IsAssignmentOwner]
+    serializer_class = AssignmentSubmissionSerializer
 
     def get(self, request, assignment_id, submission_id):
         try:
@@ -145,6 +149,7 @@ class AssignmentSubmissionDetailView(APIView):
 @extend_schema(summary="Evaluate submission", tags=["Mentor Assignments"])
 class GradeSubmissionView(APIView):
     permission_classes = [IsMentor, IsAssignmentOwner]
+    serializer_class = GradeSubmissionSerializer
 
     def post(self, request, assignment_id, submission_id):
         try:
@@ -226,6 +231,7 @@ class AssignmentStatisticsView(APIView):
 @extend_schema(summary="View submissions awaiting grading", tags=["Mentor Assignments"])
 class PendingEvaluationView(APIView):
     permission_classes = [IsMentor]
+    serializer_class = AssignmentSubmissionSerializer
 
     def get(self, request):
         submissions = AssignmentSubmission.objects.filter(

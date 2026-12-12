@@ -26,7 +26,6 @@ class AssignmentSerializer(serializers.ModelSerializer):
             "due_date",
             "total_marks",
             "status",
-            "is_active",
             "created_at",
             "updated_at",
         ]

@@ -19,6 +19,7 @@ def _forbidden_response(detail="Forbidden: only mentors can access this endpoint
 )
 class MentorSessionListCreateView(APIView):
     permission_classes = [IsMentor]
+    serializer_class = MentorSessionSerializer
 
     def get(self, request):
         sessions = MentorSession.objects.filter(mentor=request.user, is_deleted=False).order_by("-scheduled_at")
@@ -39,6 +40,7 @@ class MentorSessionListCreateView(APIView):
 class MentorSessionDetailView(APIView):
     permission_classes = [IsMentor, IsSessionOwner]
     lookup_url_kwarg = "session_id"
+    serializer_class = MentorSessionSerializer
 
     def get_object(self, request, session_id):
         try:
@@ -78,6 +80,7 @@ class MentorSessionDetailView(APIView):
 
 class SessionActionView(APIView):
     permission_classes = [IsMentor, IsSessionOwner]
+    serializer_class = MentorSessionSerializer
 
     def get_session(self, request, session_id):
         try:

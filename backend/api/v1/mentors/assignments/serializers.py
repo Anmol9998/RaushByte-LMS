@@ -40,11 +40,8 @@ class AssignmentSubmissionSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = AssignmentSubmission
-        fields = [
-            "id", "student_id", "file_url", "submitted_at", "attempt_number",
-            "marks_obtained", "feedback", "status", "graded_by", "graded_at",
-        ]
-        read_only_fields = ["id", "student_id", "submitted_at", "graded_by", "graded_at"]
+        fields = ["id", "student_id", "file_url", "created_at"]
+        read_only_fields = ["id", "student_id", "file_url", "created_at"]
 
     @extend_schema_field(OpenApiTypes.STR)
     def get_id(self, obj) -> str:

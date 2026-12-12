@@ -18,6 +18,7 @@ def generate_certificate_number():
 
 class GenerateCertificateView(APIView):
     permission_classes = [IsAuthenticated]
+    serializer_class = CertificateSerializer
 
     def post(self, request):
         if getattr(request.user, "role", None) != "admin":
@@ -64,6 +65,7 @@ class GenerateCertificateView(APIView):
 
 class ApproveCertificateView(APIView):
     permission_classes = [IsAuthenticated]
+    serializer_class = CertificateSerializer
 
     def post(self, request, pk):
         if getattr(request.user, "role", None) != "mentor":
@@ -96,6 +98,7 @@ class ApproveCertificateView(APIView):
 
 class CertificateListView(APIView):
     permission_classes = [IsAuthenticated]
+    serializer_class = CertificateSerializer
 
     def get(self, request):
         if getattr(request.user, "role", None) == "student":
