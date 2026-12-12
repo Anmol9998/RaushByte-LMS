@@ -15,13 +15,13 @@ class Submission(models.Model):
     assignment = models.ForeignKey(
         Assignment,
         on_delete=models.CASCADE,
-        related_name="submissions",
+        related_name="submission",
     )
 
     student = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
-        related_name="assignment_submissions",
+        related_name="submission_student",
     )
 
     text_answer = models.TextField(blank=True)

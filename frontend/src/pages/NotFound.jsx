@@ -1,9 +1,8 @@
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { motion, useReducedMotion } from "motion/react";
 import "../styles/NotFound.css";
-import "../components/Navbar"
-import Navbar from "../components/Navbar";
-import Footer from "../components/Footer";
+import Navbar from "../components/layout/Navbar";
+import Footer from "../components/layout/Footer";
 
 // motion.a doesn't understand `to`, so wrap the router Link instead
 const MotionLink = motion.create(Link);
@@ -39,7 +38,6 @@ function NotFound() {
   return (
     <>
       <Navbar className="notfound-navbar" />
-      <div className="notfound-spacer" />
       <main className="notfound-main">
         
         <div className="notfound-center">

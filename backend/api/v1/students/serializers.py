@@ -1,13 +1,9 @@
 
 from rest_framework import serializers
-<<<<<<< HEAD
-from enrollments.models import Enrollment
-from courses.models import Course
 
-=======
+
 from courses.models import Course
 from enrollments.models import Enrollment
->>>>>>> 7da22ce (Add certificate generation module and APIs)
 
 class EnrollmentSerializer(serializers.ModelSerializer):
     id = serializers.CharField(read_only=True)

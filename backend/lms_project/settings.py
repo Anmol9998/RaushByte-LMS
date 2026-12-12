@@ -66,12 +66,12 @@ INSTALLED_APPS = [
     # PROJECT APPS
     "users",
     "courses",
-    "enrollments",
     "assignments",
     "quizzes",
     "progress",
     "certificates",
     "internship_batches",
+    "mentors",
     "submissions",
     "enrollments",
 ]

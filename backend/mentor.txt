@@ -1,0 +1,705 @@
+A mentor should be able to:
+1. Manage their professional profile.
+2. Manage courses assigned to them.
+3. View their enrolled students.
+4. Manage batches and learning sessions.
+5. Conduct live classes.
+6. Create and manage assignments.
+7. Evaluate student submissions.
+8. Create and manage quizzes, where authorized.
+9. Track student progress.
+10. Provide feedback and mentorship.
+11. Manage availability and session schedules.
+12. View their dashboard and performance.
+
+
+
+2. Mentor profile management
+These endpoints allow mentors to manage their own professional information.
+
+Base path: /api/v1/mentors/profile/
+Method	Endpoint	Purpose
+GET	/profile/	Retrieve logged-in mentor profile
+POST	/profile/	Create mentor profile
+PATCH	/profile/	Update profile information
+PUT	/profile/	Replace complete profile
+DELETE	/profile/	Request profile deactivation
+GET	/profile/{mentor_id}/	View a public mentor profile
+
+Suggested profile fields:
+{
+    "first_name": "John",
+    "last_name": "Doe",
+    "designation": "Senior Python Developer",
+    "bio": "Backend developer with 5 years of experience",
+    "profile_image": "image_url",
+    "years_of_experience": 5,
+    "expertise": [
+        "Python",
+        "Django",
+        "REST API"
+    ],
+    "linkedin_url": "https://linkedin.com/in/example",
+    "github_url": "https://github.com/example",
+    "portfolio_url": "https://example.com",
+    "languages": ["English", "Malayalam"]
+}
+
+
+Important edge cases
+Scenario	Expected behavior
+User is not a mentor	403 Forbidden
+Profile does not exist	404 or create through onboarding
+Duplicate profile creation	409 Conflict
+Invalid LinkedIn URL	400 Bad Request
+Invalid image format	400 Bad Request
+Image exceeds upload limit	413 Payload Too Large
+Mentor tries to edit another mentor's profile	403 Forbidden
+Mentor account is deactivated	Block profile modifications
+Required fields are missing	400 Bad Request
+
+I recommend keeping profile deactivation separate from deleting the actual CustomUser.
+3. Mentor onboarding and verification
+This is particularly important if your LMS has multiple mentors managed by an admin.
+
+Base path: /api/v1/mentors/onboarding/
+Method	Endpoint	Purpose
+POST	/onboarding/	Submit mentor onboarding application
+GET	/onboarding/status/	Check onboarding status
+PATCH	/onboarding/	Update pending application
+POST	/onboarding/documents/	Upload verification documents
+GET	/onboarding/documents/	View submitted documents
+DELETE	/onboarding/documents/{id}/	Remove document before submission
+
+Possible onboarding statuses:
+DRAFT
+SUBMITTED
+UNDER_REVIEW
+APPROVED
+REJECTED
+NEEDS_CORRECTION
+SUSPENDED
+
+
+Admin-side operations should preferably live under an admin namespace:
+Method	Endpoint	Purpose
+GET	/api/v1/admin/mentors/applications/	List applications
+GET	/api/v1/admin/mentors/applications/{id}/	View application
+POST	/api/v1/admin/mentors/applications/{id}/approve/	Approve mentor
+POST	/api/v1/admin/mentors/applications/{id}/reject/	Reject mentor
+POST	/api/v1/admin/mentors/applications/{id}/request-correction/	Request additional information
+POST	/api/v1/admin/mentors/{id}/suspend/	Suspend mentor
+POST	/api/v1/admin/mentors/{id}/reactivate/	Reactivate mentor
+
+Edge cases:
+- Mentor submits the application multiple times.
+- Mentor uploads an unsupported document.
+- Admin approves an already approved application.
+- Admin rejects an application without providing a reason.
+- Mentor tries to edit an application after approval.
+- Two admins try to review the same application simultaneously.
+- A suspended mentor attempts to conduct a class.
+- A mentor tries to access another applicant's documents.
+Keep an audit record of approval, rejection, suspension and reactivation.
+4. Assigned courses management
+A mentor should not automatically have permission to manage every course in the LMS.
+
+The admin should assign courses to mentors, and the mentor should only manage the courses assigned to them.
+
+Base path: /api/v1/mentors/courses/
+Method	Endpoint	Purpose
+GET	/courses/	List assigned courses
+GET	/courses/{course_id}/	View course details
+GET	/courses/{course_id}/modules/	View course modules
+GET	/courses/{course_id}/lessons/	View course lessons
+GET	/courses/{course_id}/students/	View enrolled students
+GET	/courses/{course_id}/statistics/	View course statistics
+PATCH	/courses/{course_id}/	Update permitted course information
+GET	/courses/{course_id}/curriculum/	View complete course curriculum
+
+Admin-side course assignment:
+Method	Endpoint	Purpose
+POST	/api/v1/admin/courses/{course_id}/mentors/	Assign mentor
+GET	/api/v1/admin/courses/{course_id}/mentors/	List assigned mentors
+DELETE	/api/v1/admin/courses/{course_id}/mentors/{mentor_id}/	Remove mentor
+PATCH	/api/v1/admin/courses/{course_id}/mentors/{mentor_id}/	Change mentor responsibility
+
+Edge cases:
+1. Mentor accesses a course not assigned to them.
+2. Course has been unpublished or archived.
+3. Mentor is removed while a batch is active.
+4. Two mentors are assigned to the same course.
+5. Mentor tries to delete a course.
+6. Course has no modules.
+7. Course has modules but no lessons.
+8. Mentor is assigned to a course after students have enrolled.
+9. Mentor is removed from a course but still has active sessions.
+For your architecture, I'd keep actual course creation and deletion in the courses app. The mentor app should manage the mentor-course relationship.
+5. Student management
+Mentors need access to the students associated with their courses or batches.
+
+Base path: /api/v1/mentors/students/
+Method	Endpoint	Purpose
+GET	/students/	List all students assigned to mentor
+GET	/students/{student_id}/	View student details
+GET	/students/{student_id}/courses/	View student's courses
+GET	/students/{student_id}/progress/	View learning progress
+GET	/students/{student_id}/assignments/	View submitted assignments
+GET	/students/{student_id}/quizzes/	View quiz performance
+GET	/students/{student_id}/attendance/	View attendance
+GET	/students/{student_id}/feedback/	View previous feedback
+POST	/students/{student_id}/feedback/	Provide student feedback
+POST	/students/{student_id}/notes/	Add private mentor notes
+GET	/students/{student_id}/notes/	Retrieve mentor notes
+PATCH	/students/{student_id}/notes/{note_id}/	Update mentor notes
+DELETE	/students/{student_id}/notes/{note_id}/	Delete mentor notes
+
+Edge cases:
+- Student is not enrolled in the mentor's course.
+- Student has unenrolled from the course.
+- Student has multiple courses with different mentors.
+- Student is transferred to another batch.
+- Student account is suspended.
+- Mentor tries to access a student outside their assigned batches.
+- Student has no progress data yet.
+- Mentor attempts to modify a student's marks through a feedback endpoint.
+One important distinction: student feedback and private mentor notes should be different resources. Private notes must never be exposed to students.
+6. Batch management
+If your LMS supports live cohorts or instructor-led learning, batches will be important.
+
+Base path: /api/v1/mentors/batches/
+Method	Endpoint	Purpose
+GET	/batches/	List mentor's batches
+GET	/batches/{batch_id}/	View batch details
+GET	/batches/{batch_id}/students/	View batch students
+GET	/batches/{batch_id}/schedule/	View batch schedule
+GET	/batches/{batch_id}/progress/	View overall batch progress
+GET	/batches/{batch_id}/attendance/	View attendance
+POST	/batches/{batch_id}/announcements/	Publish announcement
+GET	/batches/{batch_id}/announcements/	List announcements
+PATCH	/batches/{batch_id}/announcements/{id}/	Update announcement
+DELETE	/batches/{batch_id}/announcements/{id}/	Delete announcement
+
+Edge cases:
+- Batch is full.
+- Batch has already started.
+- Batch is completed.
+- Mentor is not assigned to the batch.
+- Student is already enrolled.
+- Student attempts to join an inactive batch.
+- Batch start date is later than its end date.
+- Mentor is removed from an active batch.
+- Batch has no students.
+- Batch is archived while sessions are still scheduled.
+The batch itself should preferably be managed by a dedicated batches app if it is a major LMS feature.
+7. Live classes and session management
+This is one of the most important modules for a mentor.
+
+Base path: /api/v1/mentors/sessions/
+Method	Endpoint	Purpose
+POST	/sessions/	Schedule a live session
+GET	/sessions/	List all mentor sessions
+GET	/sessions/{session_id}/	View session details
+PATCH	/sessions/{session_id}/	Update session
+DELETE	/sessions/{session_id}/	Cancel/delete session
+POST	/sessions/{session_id}/start/	Start session
+POST	/sessions/{session_id}/end/	End session
+POST	/sessions/{session_id}/cancel/	Cancel session
+POST	/sessions/{session_id}/reschedule/	Reschedule session
+GET	/sessions/{session_id}/attendees/	List attendees
+GET	/sessions/{session_id}/attendance/	View attendance
+GET	/sessions/{session_id}/recording/	Retrieve recording information
+
+Example session creation:
+{
+    "title": "Introduction to Django REST Framework",
+    "course_id": "course_123",
+    "batch_id": "batch_123",
+    "module_id": "module_123",
+    "lesson_id": "lesson_123",
+    "scheduled_at": "2026-11-20T10:00:00Z",
+    "duration_minutes": 60,
+    "description": "Introduction to DRF",
+    "meeting_platform": "google_meet"
+}
+
+
+Session status lifecycle:
+SCHEDULED
+    |
+    ├── RESCHEDULED
+    |
+    ├── CANCELLED
+    |
+    └── LIVE
+         |
+         └── COMPLETED
+
+
+Critical edge cases:
+Scenario	Expected behavior
+Mentor schedules a session in the past	Reject
+End time is before start time	Reject
+Mentor has overlapping sessions	Reject or require explicit conflict resolution
+Batch is inactive	Reject
+Mentor is not assigned to the batch	403 Forbidden
+Session is already live	Reject duplicate start
+Session is already completed	Prevent starting again
+Mentor cancels a live session	Apply cancellation policy
+Mentor reschedules a session	Notify affected students
+Student joins before session starts	Apply configured early-join policy
+Recording is not available	Return 404 or recording-pending status
+Session provider fails	Return a clear provider error
+
+One recommendation: store timestamps in UTC and convert them to the user's timezone in the frontend.
+
+8. Assignment management
+Your LMS already has an assignments app. Avoid duplicating assignment models in mentors.
+
+Instead, provide mentor-specific operations that work with the existing assignment resources.
+
+Base path: /api/v1/mentors/assignments/
+Method	Endpoint	Purpose
+POST	/assignments/	Create assignment
+GET	/assignments/	List mentor-created/managed assignments
+GET	/assignments/{assignment_id}/	View assignment
+PATCH	/assignments/{assignment_id}/	Update assignment
+DELETE	/assignments/{assignment_id}/	Delete or archive assignment
+POST	/assignments/{assignment_id}/publish/	Publish assignment
+POST	/assignments/{assignment_id}/close/	Close submissions
+GET	/assignments/{assignment_id}/submissions/	List student submissions
+GET	/assignments/{assignment_id}/submissions/{submission_id}/	View submission
+POST	/assignments/{assignment_id}/submissions/{submission_id}/grade/	Evaluate submission
+POST	/assignments/{assignment_id}/submissions/{submission_id}/feedback/	Provide feedback
+POST	/assignments/{assignment_id}/submissions/{submission_id}/request-resubmission/	Request correction
+GET	/assignments/{assignment_id}/statistics/	View submission statistics
+GET	/assignments/pending-evaluation/	View submissions awaiting grading
+
+Example assignment creation:
+{
+    "title": "Build a REST API using Django",
+    "description": "Create a CRUD API with authentication.",
+    "course_id": "course_123",
+    "module_id": "module_123",
+    "batch_id": "batch_123",
+    "total_marks": 100,
+    "passing_marks": 40,
+    "due_date": "2026-11-25T18:00:00Z",
+    "allow_resubmission": true,
+    "max_attempts": 3
+}
+
+
+Example grading:
+{
+    "marks_obtained": 85,
+    "feedback": "Good implementation. Improve exception handling.",
+    "status": "GRADED"
+}
+
+
+Assignment edge cases:
+1. Assignment deadline has already passed.
+2. Mentor edits assignment after students have submitted.
+3. Mentor changes total marks after grading.
+4. Student submits multiple times.
+5. Student uploads an unsupported file.
+6. File exceeds maximum upload size.
+7. Submission is empty.
+8. Student submits after the deadline.
+9. Mentor attempts to grade their own assignment.
+10. Marks obtained exceed total marks.
+11. Mentor tries to grade an already finalized submission.
+12. Mentor requests resubmission after the assignment has closed.
+13. Student submits while the assignment is being closed.
+14. Assignment is deleted after submissions exist.
+Important: Never permanently delete an assignment if student submissions or grading records exist. Archive it instead.
+9. Quiz management
+Your existing quizzes app should own quiz creation, questions, attempts and scoring.
+
+Mentor-facing endpoints:
+
+Base path: /api/v1/mentors/quizzes/
+Method	Endpoint	Purpose
+POST	/quizzes/	Create quiz
+GET	/quizzes/	List mentor-managed quizzes
+GET	/quizzes/{quiz_id}/	View quiz
+PATCH	/quizzes/{quiz_id}/	Update quiz
+DELETE	/quizzes/{quiz_id}/	Archive quiz
+POST	/quizzes/{quiz_id}/publish/	Publish quiz
+POST	/quizzes/{quiz_id}/unpublish/	Unpublish quiz
+GET	/quizzes/{quiz_id}/questions/	List quiz questions
+POST	/quizzes/{quiz_id}/questions/	Add question
+PATCH	/quizzes/{quiz_id}/questions/{question_id}/	Update question
+DELETE	/quizzes/{quiz_id}/questions/{question_id}/	Remove question
+GET	/quizzes/{quiz_id}/attempts/	View student attempts
+GET	/quizzes/{quiz_id}/results/	View quiz results
+GET	/quizzes/{quiz_id}/statistics/	View quiz statistics
+
+Quiz edge cases:
+- Quiz has no questions.
+- Question has no correct answer.
+- Multiple-choice question has duplicate options.
+- Total marks don't match question marks.
+- Quiz is published without a due date when one is required.
+- Mentor edits questions after students start attempting.
+- Student starts the quiz twice.
+- Student submits after the time limit.
+- Student refreshes the page during an attempt.
+- Student submits the same attempt multiple times.
+- Mentor tries to view answers before the quiz closes.
+- Quiz is deleted while students have active attempts.
+One particularly important rule: once a student starts a quiz, preserve the question and answer configuration for that attempt. Changing the original quiz should not silently alter an ongoing attempt.
+10. Attendance management
+Attendance should be a separate resource, especially if your LMS supports live classes.
+
+Base path: /api/v1/mentors/attendance/
+Method	Endpoint	Purpose
+GET	/attendance/	List attendance records
+GET	/sessions/{session_id}/attendance/	View session attendance
+POST	/sessions/{session_id}/attendance/	Mark attendance
+PATCH	/attendance/{attendance_id}/	Correct attendance
+GET	/students/{student_id}/attendance/	View individual attendance
+GET	/batches/{batch_id}/attendance/	View batch attendance
+GET	/attendance/statistics/	View attendance statistics
+POST	/attendance/{attendance_id}/approve-correction/	Approve attendance correction
+
+Possible attendance statuses:
+PRESENT
+ABSENT
+LATE
+EXCUSED
+
+
+Edge cases:
+- Mentor marks attendance twice.
+- Student joins after the session starts.
+- Student disconnects and reconnects.
+- Mentor marks a student absent who attended.
+- Student requests attendance correction.
+- Session is cancelled.
+- Mentor tries to modify attendance for another batch.
+- Attendance is modified after finalization.
+For attendance, consider automatic recording from meeting-provider webhooks, with manual corrections available to authorized mentors.
+11. Student progress and performance
+This module allows mentors to identify struggling students.
+
+Base path: /api/v1/mentors/progress/
+Method	Endpoint	Purpose
+GET	/progress/	View all assigned students' progress
+GET	/students/{student_id}/progress/	View individual progress
+GET	/courses/{course_id}/progress/	Course progress
+GET	/batches/{batch_id}/progress/	Batch progress
+GET	/students/{student_id}/performance/	Overall performance
+GET	/students/{student_id}/learning-history/	Learning activity history
+GET	/students/{student_id}/weak-areas/	Identify weak topics
+GET	/students/{student_id}/achievements/	View achievements
+
+Example progress response:
+{
+    "student_id": "student_123",
+    "course_id": "course_123",
+    "completion_percentage": 72,
+    "completed_modules": 7,
+    "total_modules": 10,
+    "completed_lessons": 25,
+    "total_lessons": 35,
+    "average_quiz_score": 78,
+    "assignment_average": 85,
+    "attendance_percentage": 92
+}
+
+
+Edge cases:
+- Student has just enrolled.
+- No learning activity exists.
+- Student has completed a lesson more than once.
+- Course structure changes after progress is recorded.
+- Student transfers to another batch.
+- Assignment has not been graded.
+- Quiz has not been attempted.
+- Progress calculation has incomplete data.
+- Student is unenrolled or suspended.
+I recommend treating progress as a derived/read-oriented resource. Don't allow mentors to arbitrarily update a student's completion percentage.
+12. Mentor availability and scheduling
+This module allows students or administrators to schedule individual mentorship sessions.
+
+Base path: /api/v1/mentors/availability/
+Method	Endpoint	Purpose
+GET	/availability/	View mentor availability
+POST	/availability/	Add available time slots
+PATCH	/availability/{slot_id}/	Update availability
+DELETE	/availability/{slot_id}/	Remove availability
+GET	/availability/calendar/	View availability calendar
+GET	/availability/slots/	Get available booking slots
+
+Mentorship booking endpoints:
+
+Base path: /api/v1/mentors/bookings/
+Method	Endpoint	Purpose
+GET	/bookings/	View mentorship bookings
+GET	/bookings/{booking_id}/	View booking details
+POST	/bookings/{booking_id}/accept/	Accept booking
+POST	/bookings/{booking_id}/reject/	Reject booking
+POST	/bookings/{booking_id}/cancel/	Cancel booking
+POST	/bookings/{booking_id}/complete/	Mark completed
+POST	/bookings/{booking_id}/reschedule/	Reschedule booking
+
+Edge cases:
+- Student books an unavailable slot.
+- Two students try to book the same slot simultaneously.
+- Mentor changes availability after booking.
+- Mentor has an existing class during the booking.
+- Booking is cancelled by the student.
+- Mentor does not respond to a booking request.
+- Student repeatedly cancels bookings.
+- Booking is scheduled in a different timezone.
+- Mentor tries to accept an already cancelled booking.
+For simultaneous booking requests, use an atomic transaction or equivalent concurrency protection so that one slot cannot be booked twice.
+13. Announcements, communication and feedback
+Mentors should be able to communicate with their assigned students.
+
+Base path: /api/v1/mentors/communications/
+Method	Endpoint	Purpose
+POST	/announcements/	Create announcement
+GET	/announcements/	List announcements
+GET	/announcements/{id}/	View announcement
+PATCH	/announcements/{id}/	Update announcement
+DELETE	/announcements/{id}/	Delete announcement
+POST	/announcements/{id}/publish/	Publish announcement
+GET	/messages/	List conversations/messages
+POST	/messages/	Send message
+GET	/messages/{message_id}/	View message
+POST	/messages/{message_id}/read/	Mark message as read
+POST	/students/{student_id}/feedback/	Submit student feedback
+GET	/feedback/	List feedback given by mentor
+
+Edge cases:
+- Mentor sends an announcement to a student outside their batch.
+- Mentor sends a duplicate announcement.
+- Mentor edits a published announcement.
+- Student attempts to access another student's private conversation.
+- Mentor sends a message to an inactive student.
+- Message contains an unsupported attachment.
+- Message delivery fails.
+- Mentor attempts to delete another mentor's message.
+If you later introduce a dedicated notifications or messaging app, keep the actual message storage and delivery there. The mentor endpoints can expose authorized operations through it.
+14. Mentor dashboard and analytics
+This is what the mentor sees immediately after logging in.
+
+Base path: /api/v1/mentors/dashboard/
+Method	Endpoint	Purpose
+GET	/dashboard/	Main dashboard summary
+GET	/dashboard/statistics/	Overall statistics
+GET	/dashboard/courses/	Course summary
+GET	/dashboard/students/	Student summary
+GET	/dashboard/sessions/	Upcoming and recent sessions
+GET	/dashboard/assignments/	Pending assignments to evaluate
+GET	/dashboard/quizzes/	Quiz performance summary
+GET	/dashboard/activities/	Recent activities
+GET	/dashboard/calendar/	Upcoming events
+
+Example dashboard response:
+{
+    "overview": {
+        "total_courses": 3,
+        "total_students": 85,
+        "active_batches": 4,
+        "upcoming_sessions": 5,
+        "pending_evaluations": 12
+    },
+    "today": {
+        "sessions": 2,
+        "assignments_to_review": 5
+    },
+    "recent_activities": [],
+    "upcoming_sessions": [],
+    "course_performance": []
+}
+
+
+Dashboard edge cases:
+- Newly approved mentor with no assigned courses.
+- Mentor has no students.
+- No upcoming sessions.
+- No pending assignments.
+- Archived courses should not count as active courses.
+- Completed batches should not count as active batches.
+- Statistics should not include data belonging to another mentor.
+- One underlying analytics service fails while other dashboard sections work.
+I would make the dashboard read-only and aggregate data from your existing apps.
+
+15. Mentor-specific resources and additional operations
+These are smaller features, but they can make your LMS more complete.
+Method	Endpoint	Purpose
+GET	/api/v1/mentors/notifications/	List notifications
+POST	/api/v1/mentors/notifications/{id}/read/	Mark notification as read
+POST	/api/v1/mentors/notifications/read-all/	Mark all as read
+GET	/api/v1/mentors/certificates/	View mentor certifications
+POST	/api/v1/mentors/certificates/	Upload certification
+DELETE	/api/v1/mentors/certificates/{id}/	Remove certification
+GET	/api/v1/mentors/reviews/	View student reviews
+GET	/api/v1/mentors/reviews/statistics/	View review statistics
+GET	/api/v1/mentors/resources/	View teaching resources
+POST	/api/v1/mentors/resources/	Upload teaching resource
+DELETE	/api/v1/mentors/resources/{id}/	Remove teaching resource
+
+
+16. Important permission matrix
+This is something I strongly recommend designing before implementing your views.
+
+Your existing DRF configuration uses IsAuthenticated globally. That is a good starting point, but it isn't sufficient for mentor-specific authorization.
+
+DRF supports custom permission classes and object-level permissions. You should also filter querysets according to the logged-in user, particularly for list endpoints. 
+Django REST framework+1
+
+
+Here is the permission structure I recommend:
+Operation	Student	Mentor	Admin
+View own profile	Yes	Yes	Yes
+Edit mentor profile	No	Own	Yes
+Apply as mentor	No	Yes	Yes
+Approve mentor	No	No	Yes
+View assigned courses	Enrolled	Assigned	All
+Assign mentors	No	No	Yes
+Create assignments	No	Authorized	Yes
+Grade submissions	No	Authorized	Yes
+Create quizzes	No	Authorized	Yes
+View student progress	Own	Assigned students	All
+Manage sessions	No	Own sessions	All
+Mark attendance	No	Assigned sessions	Yes
+Manage batches	No	Assigned batches	Yes
+Suspend mentor	No	No	Yes
+
+Here, Authorized means the mentor has the required permission for that particular course, batch, or resource.
+
+Don't assume every mentor should automatically be able to grade assignments, create quizzes, or manage every batch.
+
+You could implement granular permissions such as:
+mentor.profile.view
+mentor.profile.update
+
+mentor.course.view
+mentor.course.manage
+
+mentor.student.view
+mentor.student.feedback
+
+mentor.assignment.create
+mentor.assignment.grade
+
+mentor.quiz.create
+mentor.quiz.manage
+
+mentor.session.create
+mentor.session.manage
+
+mentor.attendance.manage
+mentor.progress.view
+mentor.announcement.create
+
+
+You can assign these permissions to mentors based on their responsibilities.
+17. Global edge cases you should handle
+Apart from individual endpoint edge cases, there are some important scenarios that apply across your entire LMS.
+Category	Edge case	Expected handling
+Authentication	Expired JWT	401 Unauthorized
+Authentication	Missing JWT	401 Unauthorized
+Authorization	Student accessing mentor endpoint	403 Forbidden
+Authorization	Mentor accessing another mentor's resource	403 or 404
+Validation	Missing required fields	400 Bad Request
+Validation	Invalid ObjectId	400 Bad Request
+Resources	Resource does not exist	404 Not Found
+Concurrency	Two mentors update the same resource	Prevent lost updates
+Concurrency	Duplicate booking	Prevent double booking
+Files	Invalid file type	400 Bad Request
+Files	File too large	413 Payload Too Large
+Database	Database unavailable	503 Service Unavailable
+Status	Operation already completed	409 Conflict
+Status	Operation not allowed in current state	409 Conflict
+Security	Unauthorized object access	Deny access
+Security	Repeated failed requests	Rate limiting
+Notifications	Email delivery fails	Retry asynchronously
+Deactivation	Mentor account suspended	Block restricted operations
+
+Additional engineering considerations:
+- Use pagination for all list endpoints.
+- Support filtering by course, batch, status and date.
+- Use search for students, assignments and courses.
+- Validate all uploaded files.
+- Maintain audit logs for grading, attendance and administrative actions.
+- Use transactions for operations that modify multiple related records.
+- Use idempotency protection for operations such as booking, payment and session creation where appropriate.
+- Never trust a mentor_id sent by the frontend to establish ownership. Derive the current mentor from request.user.
+
+
+Phase 1 – Core mentor functionality
+Start here
+
+Essential backend foundation
+- [ ] Mentor profile
+- [ ] Mentor onboarding
+- [ ] Admin approval
+- [ ] Course assignment
+- [ ] Assigned courses
+- [ ] Student listing
+- [ ] Mentor permissions
+
+
+Phase 2 – Teaching and evaluation
+
+Core LMS functionality
+- [ ] Batch management
+- [ ] Live session scheduling
+- [ ] Assignment creation
+- [ ] Assignment evaluation
+- [ ] Quiz management
+- [ ] Attendance management
+- [ ] Student progress
+
+
+Phase 3 – Communication
+
+Mentor-student interaction
+- [ ] Announcements
+- [ ] Student feedback
+- [ ] Private mentor notes
+- [ ] Messaging
+- [ ] Notifications
+- [ ] Individual mentorship bookings
+
+
+Phase 4 – Advanced functionality
+
+Analytics and operational improvements
+- [ ] Mentor dashboard
+- [ ] Course analytics
+- [ ] Student performance analytics
+- [ ] Availability calendar
+- [ ] Mentor reviews
+- [ ] Teaching resources
+
+
+structure to be followed 
+
+ mentors/
+│   ├── profile/
+│   ├── onboarding/
+│   ├── courses/
+│   ├── students/
+│   ├── batches/
+│   ├── sessions/
+│   ├── assignments/
+│   ├── quizzes/
+│   ├── attendance/
+│   ├── progress/
+│   ├── availability/
+│   ├── bookings/
+│   ├── communications/
+│   ├── announcements/
+│   ├── notifications/
+│   ├── feedback/
+│   ├── reviews/
+│   ├── certificates/
+│   ├── resources/
+│   └── dashboard/
