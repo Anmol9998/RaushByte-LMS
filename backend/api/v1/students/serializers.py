@@ -1,10 +1,11 @@
 
 from rest_framework import serializers
 
-
+from drf_spectacular.utils import extend_schema_serializer
 from courses.models import Course
 from enrollments.models import Enrollment
 
+@extend_schema_serializer(component_name="StudentEnrollment")
 class EnrollmentSerializer(serializers.ModelSerializer):
     id = serializers.CharField(read_only=True)
 

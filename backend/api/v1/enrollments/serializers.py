@@ -1,12 +1,13 @@
 from rest_framework import serializers
 from drf_spectacular.types import OpenApiTypes
-from drf_spectacular.utils import extend_schema_field
+from drf_spectacular.utils import extend_schema_field, extend_schema_serializer
 
 from enrollments.models import Enrollment
 from users.models import CustomUser
 from courses.models import Course
 
 
+@extend_schema_serializer(component_name="Enrollment")
 class EnrollmentSerializer(serializers.ModelSerializer):
     id = serializers.SerializerMethodField()
 

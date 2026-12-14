@@ -1,10 +1,18 @@
+
 from django.db import transaction
 
 from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from drf_spectacular.utils import extend_schema
+from drf_spectacular.types import OpenApiTypes
+
 from .permissions import IsAuthenticatedUser
+from .serializers import (
+    AssignmentCompletionCreateSerializer,
+    AssignmentCompletionSerializer,
+)
 
 from assignments.models import Assignment
 from enrollments.models import Enrollment
@@ -18,49 +26,39 @@ from progress.services import (
 class AssignmentCompletionView(APIView):
     permission_classes = [IsAuthenticatedUser]
 
+    @extend_schema(
+        request=AssignmentCompletionCreateSerializer,
+        responses={
+            201: OpenApiTypes.OBJECT,
+            400: OpenApiTypes.OBJECT,
+            404: OpenApiTypes.OBJECT,
+        },
+        description="Mark an assignment as completed and update student progress.",
+    )
     @transaction.atomic
     def post(self, request):
-        enrollment_id = request.data.get("enrollment")
-        assignment_id = request.data.get("assignment")
+        # Validate request data
+        serializer = AssignmentCompletionCreateSerializer(
+            data=request.data
+        )
+        serializer.is_valid(raise_exception=True)
 
-        if not enrollment_id or not assignment_id:
-            return Response(
-                {
-                    "detail": "Enrollment and Assignment are required."
-                },
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+        enrollment = serializer.validated_data["enrollment"]
+        assignment = serializer.validated_data["assignment"]
 
-        try:
-            enrollment = Enrollment.objects.select_related(
-                "student",
-                "course",
-            ).get(pk=enrollment_id)
-        except Enrollment.DoesNotExist:
-            return Response(
-                {
-                    "detail": "Enrollment not found."
-                },
-                status=status.HTTP_404_NOT_FOUND,
-            )
+        # Fetch related objects
+        enrollment = Enrollment.objects.select_related(
+            "student",
+            "course",
+        ).get(pk=enrollment.pk)
 
-        try:
-            assignment = Assignment.objects.select_related(
-                "module",
-                "module__course",
-            ).get(pk=assignment_id)
-        except Assignment.DoesNotExist:
-            return Response(
-                {
-                    "detail": "Assignment not found."
-                },
-                status=status.HTTP_404_NOT_FOUND,
-            )
+        assignment = Assignment.objects.select_related(
+            "module",
+            "module__course",
+        ).get(pk=assignment.pk)
 
-        assignment_course_id = str(assignment.module.course.id)
-        enrollment_course_id = str(enrollment.course.id)
-
-        if assignment_course_id != enrollment_course_id:
+        # Verify assignment belongs to enrolled course
+        if str(assignment.module.course.id) != str(enrollment.course.id):
             return Response(
                 {
                     "detail": "Assignment does not belong to this course."
@@ -68,6 +66,7 @@ class AssignmentCompletionView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        # Create assignment completion
         completion, created = AssignmentCompletion.objects.get_or_create(
             enrollment=enrollment,
             assignment=assignment,
@@ -81,6 +80,7 @@ class AssignmentCompletionView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        # Update progress
         progress = get_or_create_progress(enrollment)
 
         increment_progress(

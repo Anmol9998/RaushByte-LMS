@@ -1,3 +1,4 @@
+
 from rest_framework import serializers
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import extend_schema_field
@@ -7,9 +8,7 @@ from enrollments.models import Enrollment
 from courses.models import Lesson
 
 
-class LessonCompletionSerializer(serializers.ModelSerializer):
-    id = serializers.SerializerMethodField()
-
+class LessonCompletionCreateSerializer(serializers.Serializer):
     enrollment = serializers.PrimaryKeyRelatedField(
         queryset=Enrollment.objects.all()
     )
@@ -17,6 +16,13 @@ class LessonCompletionSerializer(serializers.ModelSerializer):
     lesson = serializers.PrimaryKeyRelatedField(
         queryset=Lesson.objects.all()
     )
+
+
+class LessonCompletionSerializer(serializers.ModelSerializer):
+    id = serializers.SerializerMethodField()
+
+    enrollment = serializers.SerializerMethodField()
+    lesson = serializers.SerializerMethodField()
 
     class Meta:
         model = LessonCompletion
@@ -28,31 +34,41 @@ class LessonCompletionSerializer(serializers.ModelSerializer):
             "is_active",
         ]
 
-        read_only_fields = [
-            "id",
-            "completed_at",
-        ]
+        read_only_fields = fields
 
     @extend_schema_field(OpenApiTypes.STR)
     def get_id(self, obj):
         return str(obj.id)
 
-    def to_representation(self, instance):
-        data = super().to_representation(instance)
-
-        data["enrollment"] = {
-            "id": str(instance.enrollment.id),
+    @extend_schema_field({
+        "type": "object",
+        "properties": {
+            "id": {"type": "string"},
+            "student": {"type": "string"},
+            "course": {"type": "string"},
+        },
+    })
+    def get_enrollment(self, obj):
+        return {
+            "id": str(obj.enrollment.id),
             "student": (
-                instance.enrollment.student.get_full_name()
-                or instance.enrollment.student.username
+                obj.enrollment.student.get_full_name()
+                or obj.enrollment.student.username
             ),
-            "course": instance.enrollment.course.title,
+            "course": obj.enrollment.course.title,
         }
 
-        data["lesson"] = {
-            "id": str(instance.lesson.id),
-            "title": instance.lesson.title,
-            "module": instance.lesson.module.title,
+    @extend_schema_field({
+        "type": "object",
+        "properties": {
+            "id": {"type": "string"},
+            "title": {"type": "string"},
+            "module": {"type": "string"},
+        },
+    })
+    def get_lesson(self, obj):
+        return {
+            "id": str(obj.lesson.id),
+            "title": obj.lesson.title,
+            "module": obj.lesson.module.title,
         }
-
-        return data

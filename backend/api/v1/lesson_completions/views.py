@@ -1,10 +1,15 @@
+
 from django.db import transaction
 
 from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from drf_spectacular.utils import extend_schema
+from drf_spectacular.types import OpenApiTypes
+
 from .permissions import IsStudentRole
+from .serializers import LessonCompletionCreateSerializer
 
 from courses.models import Lesson
 from enrollments.models import Enrollment
@@ -18,52 +23,53 @@ from progress.services import (
 class LessonCompletionView(APIView):
     permission_classes = [IsStudentRole]
 
+    @extend_schema(
+        request=LessonCompletionCreateSerializer,
+        responses={
+            201: OpenApiTypes.OBJECT,
+            400: OpenApiTypes.OBJECT,
+            403: OpenApiTypes.OBJECT,
+            404: OpenApiTypes.OBJECT,
+        },
+        description="Mark a lesson as completed and update student progress.",
+    )
     @transaction.atomic
     def post(self, request):
-        enrollment_id = request.data.get("enrollment")
-        lesson_id = request.data.get("lesson")
 
-        if not enrollment_id or not lesson_id:
+        # Validate request data
+        serializer = LessonCompletionCreateSerializer(
+            data=request.data
+        )
+        serializer.is_valid(raise_exception=True)
+
+        enrollment = serializer.validated_data["enrollment"]
+        lesson = serializer.validated_data["lesson"]
+
+        # Verify enrollment belongs to authenticated student
+        if enrollment.student_id != request.user.id:
             return Response(
                 {
-                    "detail": "Enrollment and Lesson are required."
+                    "detail": "You cannot update another student's progress."
                 },
-                status=status.HTTP_400_BAD_REQUEST,
+                status=status.HTTP_403_FORBIDDEN,
             )
 
-        try:
-            enrollment = Enrollment.objects.select_related(
-                "student",
-                "course",
-            ).get(pk=enrollment_id)
-        except Enrollment.DoesNotExist:
-            return Response(
-                {"detail": "Enrollment not found."},
-                status=status.HTTP_404_NOT_FOUND,
-            )
+        # Fetch related objects
+        enrollment = Enrollment.objects.select_related(
+            "student",
+            "course",
+        ).get(pk=enrollment.pk)
 
-        try:
-            lesson = Lesson.objects.select_related(
-                "module",
-                "module__course",
-            ).get(pk=lesson_id)
-        except Lesson.DoesNotExist:
-            return Response(
-                {"detail": "Lesson not found."},
-                status=status.HTTP_404_NOT_FOUND,
-            )
+        lesson = Lesson.objects.select_related(
+            "module",
+            "module__course",
+        ).get(pk=lesson.pk)
 
         # Verify lesson belongs to enrolled course
-        lesson_course_id = str(lesson.module.course.id)
-        enrollment_course_id = str(enrollment.course.id)
-
-        
-
-        if lesson_course_id != enrollment_course_id:
+        if str(lesson.module.course.id) != str(enrollment.course.id):
             return Response(
                 {
-                    "detail": "Lesson does not belong to this course.",
-                    
+                    "detail": "Lesson does not belong to this course."
                 },
                 status=status.HTTP_400_BAD_REQUEST,
             )
@@ -82,6 +88,7 @@ class LessonCompletionView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        # Update student progress
         progress = get_or_create_progress(enrollment)
 
         increment_progress(

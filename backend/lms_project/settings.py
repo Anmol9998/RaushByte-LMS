@@ -264,6 +264,28 @@ SPECTACULAR_SETTINGS = {
     """,
     "VERSION": "1.0.0",
     "SERVE_INCLUDE_SCHEMA": False,
+    "ENUM_NAME_OVERRIDES": {
+        "AssignmentStatusEnum": [
+            ("DRAFT", "Draft"),
+            ("PUBLISHED", "Published"),
+            ("CLOSED", "Closed"),
+        ],
+        "MentorSessionStatusEnum": [
+            ("SCHEDULED", "Scheduled"),
+            ("LIVE", "Live"),
+            ("COMPLETED", "Completed"),
+            ("CANCELLED", "Cancelled"),
+        ],
+        "QuizResultStatusEnum": [
+            ("passed", "Passed"),
+            ("failed", "Failed"),
+        ],
+        "StatusEnum": [
+            ("upcoming", "Upcoming"),
+            ("ongoing", "Ongoing"),
+            ("completed", "Completed"),
+        ],
+    },
 }
 
 # CORS configuration

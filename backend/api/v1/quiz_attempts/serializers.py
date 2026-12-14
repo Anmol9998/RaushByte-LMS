@@ -65,3 +65,24 @@ class QuizAttemptSerializer(serializers.ModelSerializer):
         }
 
         return data
+
+
+
+class SubmitQuizResponseSerializer(serializers.Serializer):
+    message = serializers.CharField()
+    quiz_attempt = serializers.CharField()
+    result_id = serializers.CharField()
+    student = serializers.CharField()
+    course = serializers.CharField()
+    quiz = serializers.CharField()
+    total_questions = serializers.IntegerField()
+    correct_answers = serializers.IntegerField()
+    wrong_answers = serializers.IntegerField()
+    total_marks = serializers.FloatField()
+    obtained_marks = serializers.FloatField()
+    percentage = serializers.FloatField()
+    status = serializers.ChoiceField(choices=["passed", "failed"])
+
+
+class ErrorResponseSerializer(serializers.Serializer):
+    detail = serializers.CharField()

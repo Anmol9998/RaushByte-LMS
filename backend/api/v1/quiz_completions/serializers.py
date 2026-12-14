@@ -55,3 +55,6 @@ class QuizCompletionSerializer(serializers.ModelSerializer):
         }
 
         return data
+
+class QuizCompletionErrorSerializer(serializers.Serializer):
+    detail = serializers.CharField()
