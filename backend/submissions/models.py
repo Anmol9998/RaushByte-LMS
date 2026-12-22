@@ -8,14 +8,14 @@ class Submission(models.Model):
     STATUS_CHOICES = [
         ("submitted", "Submitted"),
         ("reviewed", "Reviewed"),
+        ("resubmission_requested", "Resubmission Requested"),
         ("graded", "Graded"),
-        ("late", "Late"),
     ]
 
     assignment = models.ForeignKey(
         Assignment,
         on_delete=models.CASCADE,
-        related_name="submission",
+        related_name="student_submissions",
     )
 
     student = models.ForeignKey(
@@ -25,17 +25,25 @@ class Submission(models.Model):
     )
 
     text_answer = models.TextField(blank=True)
-    file = models.FileField(upload_to="submissions/", blank=True, null=True)
+    file = models.FileField(
+        upload_to="submissions/",
+        blank=True,
+        null=True,
+    )
 
     status = models.CharField(
-        max_length=20,
+        max_length=30,
         choices=STATUS_CHOICES,
         default="submitted",
     )
 
     submitted_at = models.DateTimeField(auto_now_add=True)
 
-    marks_obtained = models.PositiveIntegerField(null=True, blank=True)
+    marks_obtained = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+    )
+
     feedback = models.TextField(blank=True)
 
     is_graded = models.BooleanField(default=False)
@@ -47,6 +55,7 @@ class Submission(models.Model):
         blank=True,
         related_name="reviewed_submissions",
     )
+
     reviewed_at = models.DateTimeField(null=True, blank=True)
 
     is_active = models.BooleanField(default=True)

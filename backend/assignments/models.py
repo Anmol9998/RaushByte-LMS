@@ -3,9 +3,6 @@ from django.conf import settings
 from django.utils import timezone
 
 
-User = settings.AUTH_USER_MODEL
-
-
 class TimeStampedSoftDeleteModel(models.Model):
     is_deleted = models.BooleanField(default=False)
     deleted_at = models.DateTimeField(null=True, blank=True)
@@ -31,34 +28,46 @@ class Assignment(TimeStampedSoftDeleteModel):
         ("closed", "Closed"),
         ("archived", "Archived"),
     ]
+
     title = models.CharField(max_length=200)
     description = models.TextField(blank=True)
+
+    # Every assignment belongs to a course.
     course = models.ForeignKey(
-        "courses.Course", on_delete=models.CASCADE, related_name="mentor_created_assignments",
-        null=True, blank=True,
+        "courses.Course",
+        on_delete=models.CASCADE,
+        related_name="assignments",
     )
-    module_id = models.CharField(max_length=100, blank=True)
-    total_marks = models.IntegerField(default=100)
-    passing_marks = models.IntegerField(default=50)
+
+    # Optional: assignment can belong to a specific module.
+    module = models.ForeignKey(
+        "courses.Module",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="assignments",
+    )
+
+    # Mentor who created the assignment.
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="created_assignments",
+        limit_choices_to={"role": "mentor"},
+    )
+
+    total_marks = models.PositiveIntegerField(default=100)
+    passing_marks = models.PositiveIntegerField(default=50)
+
     due_date = models.DateTimeField(null=True, blank=True)
+
     allow_resubmission = models.BooleanField(default=True)
-    max_attempts = models.IntegerField(default=1)
-    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="draft")
 
-
-class AssignmentSubmission(TimeStampedSoftDeleteModel):
-    STATUS_CHOICES = [
-        ("submitted", "Submitted"),
-        ("graded", "Graded"),
-        ("resubmission_requested", "Resubmission Requested"),
-        ("finalized", "Finalized"),
-    ]
-
-    assignment = models.ForeignKey(
-        Assignment, on_delete=models.CASCADE, related_name="submissions",
+    status = models.CharField(
+        max_length=20,
+        choices=STATUS_CHOICES,
+        default="draft",
     )
-    student = models.ForeignKey(
-        User, on_delete=models.CASCADE, related_name="assignment_submissions",
-        limit_choices_to={"role": "student"},
-    )
-    file_url = models.URLField(max_length=500, blank=True)
+
+    def __str__(self):
+        return self.title

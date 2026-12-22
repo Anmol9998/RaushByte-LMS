@@ -1,66 +1,47 @@
 from rest_framework import generics
-from rest_framework.permissions import IsAuthenticated
-
 from drf_spectacular.utils import extend_schema, extend_schema_view
+
 from assignments.models import Assignment
 from .serializers import AssignmentSerializer
 from .permissions import IsAdminRole
 
+
 @extend_schema_view(
     get=extend_schema(
-        operation_id="mentor_assignment_list",
-        summary="List mentor assignments",
-        tags=["Mentor Assignments"],
-    ),
-    post=extend_schema(
-        operation_id="mentor_assignment_create",
-        summary="Create mentor assignment",
-        tags=["Mentor Assignments"],
+        operation_id="admin_assignment_list",
+        summary="List all assignments",
+        tags=["Admin Assignments"],
     ),
 )
-class AssignmentListCreateView(generics.ListCreateAPIView):
+class AssignmentListView(generics.ListAPIView):
     serializer_class = AssignmentSerializer
+    permission_classes = [IsAdminRole]
 
     def get_queryset(self):
-        queryset = Assignment.objects.select_related("module", "mentor").all().order_by("-created_at")
+        queryset = Assignment.objects.filter(is_deleted=False).order_by("-created_at")
 
+        course_id = self.request.query_params.get("course_id")
         module_id = self.request.query_params.get("module_id")
+
+        if course_id:
+            queryset = queryset.filter(course_id=course_id)
+
         if module_id:
             queryset = queryset.filter(module_id=module_id)
 
         return queryset
 
-    def get_permissions(self):
-        if self.request.method == "GET":
-            return [IsAuthenticated()]
-        return [IsAdminRole()]
-
-    def perform_create(self, serializer):
-        serializer.save(mentor=self.request.user)
-
 
 @extend_schema_view(
     get=extend_schema(
-        operation_id="mentor_assignment_detail",
-        summary="Retrieve mentor assignment",
-        tags=["Mentor Assignments"],
-    ),
-    put=extend_schema(
-        operation_id="mentor_assignment_update",
-        summary="Update mentor assignment",
-        tags=["Mentor Assignments"],
-    ),
-    delete=extend_schema(
-        operation_id="mentor_assignment_delete",
-        summary="Delete mentor assignment",
-        tags=["Mentor Assignments"],
+        operation_id="admin_assignment_detail",
+        summary="Retrieve assignment details",
+        tags=["Admin Assignments"],
     ),
 )
-class AssignmentDetailView(generics.RetrieveUpdateDestroyAPIView):
-    queryset = Assignment.objects.select_related("module", "mentor").all()
+class AssignmentDetailView(generics.RetrieveAPIView):
     serializer_class = AssignmentSerializer
+    permission_classes = [IsAdminRole]
 
-    def get_permissions(self):
-        if self.request.method == "GET":
-            return [IsAuthenticated()]
-        return [IsAdminRole()]
+    def get_queryset(self):
+        return Assignment.objects.filter(is_deleted=False)

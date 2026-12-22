@@ -1,4 +1,9 @@
-from drf_spectacular.utils import OpenApiResponse, extend_schema, extend_schema_view, OpenApiParameter
+from drf_spectacular.utils import (
+    OpenApiResponse,
+    extend_schema,
+    extend_schema_view,
+    OpenApiParameter,
+)
 from drf_spectacular.types import OpenApiTypes
 from rest_framework import generics, status
 from rest_framework.response import Response
@@ -56,7 +61,7 @@ class AdminCourseMentorListCreateView(APIView):
             MentorCourseAssignmentSerializer(assignments, many=True).data,
             status=status.HTTP_200_OK,
         )
-    
+
     @extend_schema(
         summary="Assign mentor to a course",
         parameters=[
@@ -83,31 +88,57 @@ class AdminCourseMentorListCreateView(APIView):
             return Response(
                 {"detail": "Course not found."}, status=status.HTTP_404_NOT_FOUND
             )
+
         serializer = AssignMentorToCourseSerializer(data=request.data)
         if not serializer.is_valid():
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
         mentor_id = serializer.validated_data["mentor_id"]
         responsibility = serializer.validated_data.get("responsibility", "instructor")
+        is_active = serializer.validated_data.get("is_active", True)
+
         try:
             mentor = User.objects.get(id=mentor_id, role="mentor")
         except User.DoesNotExist:
             return Response(
                 {"detail": "Mentor not found."}, status=status.HTTP_404_NOT_FOUND
             )
-        if MentorCourseAssignment.objects.filter(
-            mentor=mentor, course=course, is_deleted=False
-        ).exists():
+
+        # Check both active and soft-deleted assignments
+        existing_assignment = MentorCourseAssignment.all_objects.filter(
+            mentor=mentor,
+            course=course,
+        ).first()
+
+        if existing_assignment:
+            if not existing_assignment.is_deleted:
+                return Response(
+                    {"detail": "Mentor is already assigned to this course."},
+                    status=status.HTTP_409_CONFLICT,
+                )
+
+            # Restore the previously deleted assignment
+            existing_assignment.is_deleted = False
+            existing_assignment.deleted_at = None
+            existing_assignment.responsibility = responsibility
+            existing_assignment.is_active = is_active
+            existing_assignment.assigned_by = request.user
+            existing_assignment.save()
+
             return Response(
-                {"detail": "Mentor is already assigned to this course."},
-                status=status.HTTP_409_CONFLICT,
+                MentorCourseAssignmentSerializer(existing_assignment).data,
+                status=status.HTTP_200_OK,
             )
+
+        # Create a new assignment
         assignment = MentorCourseAssignment.objects.create(
             mentor=mentor,
             course=course,
             responsibility=responsibility,
-            is_active=True,
+            is_active=is_active,
             assigned_by=request.user,
         )
+
         return Response(
             MentorCourseAssignmentSerializer(assignment).data,
             status=status.HTTP_201_CREATED,
@@ -124,7 +155,11 @@ class AdminCourseMentorDetailView(APIView):
             return MentorCourseAssignment.objects.get(
                 mentor=mentor, course=course, is_deleted=False
             )
-        except (Course.DoesNotExist, User.DoesNotExist, MentorCourseAssignment.DoesNotExist):
+        except (
+            Course.DoesNotExist,
+            User.DoesNotExist,
+            MentorCourseAssignment.DoesNotExist,
+        ):
             return None
 
     @extend_schema(

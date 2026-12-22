@@ -1,8 +1,8 @@
 from django.urls import path
 
-from .views import AssignmentListCreateView, AssignmentDetailView
+from .views import AssignmentListView, AssignmentDetailView
 
 urlpatterns = [
-    path("", AssignmentListCreateView.as_view(), name="assignment-list-create"),
+    path("", AssignmentListView.as_view(), name="assignment-list"),
     path("<str:pk>/", AssignmentDetailView.as_view(), name="assignment-detail"),
 ]

@@ -36,6 +36,32 @@ import "./CourseDetails.css";
 // Normalize paginated and non-paginated API responses.
 const getList = (data) => (Array.isArray(data) ? data : data?.results || []);
 
+// Load only the modules and lessons belonging to the selected course.
+async function getCourseCurriculum(courseId) {
+  const [moduleData, lessonData] = await Promise.all([
+    getModules(),
+    getLessons(),
+  ]);
+
+  const allModules = getList(moduleData);
+  const allLessons = getList(lessonData);
+
+  const courseModules = allModules.filter(
+    (module) =>
+      String(module.course?.id ?? module.course) === String(courseId) &&
+      module.is_active !== false,
+  );
+
+  const moduleIds = courseModules.map((module) => String(module.id));
+
+  const courseLessons = allLessons.filter(
+    (lesson) =>
+      moduleIds.includes(String(lesson.module?.id ?? lesson.module)) &&
+      lesson.is_active !== false,
+  );
+
+  return { courseModules, courseLessons };
+}
 // Load published quizzes and the current student's attempt status for each quiz.
 async function getQuizzesWithAttempts(moduleId) {
   const quizData = await getQuizzes(moduleId);
@@ -84,7 +110,8 @@ function CourseDetails() {
   const [quizzesByModule, setQuizzesByModule] = useState({});
   const [quizLoading, setQuizLoading] = useState(false);
 
-  // Load course, modules, lessons and enrollment information
+  // Load course and enrollment information first.
+  // Load curriculum only when the student is enrolled.
   useEffect(() => {
     let isMounted = true;
 
@@ -92,41 +119,47 @@ function CourseDetails() {
       setLoading(true);
       setError("");
       setCurriculumError("");
+      setModules([]);
+      setLessons([]);
+      setExpandedModules([]);
       setSelectedLesson(null);
       setQuizzesByModule({});
+      setIsEnrolled(false);
 
       try {
-        const [courseData, moduleData, lessonData] = await Promise.all([
-          getCourseById(courseId),
-          getModules(),
-          getLessons(),
-        ]);
-
-        const allModules = Array.isArray(moduleData)
-          ? moduleData
-          : moduleData.results || [];
-
-        const allLessons = Array.isArray(lessonData)
-          ? lessonData
-          : lessonData.results || [];
-
-        const courseModules = allModules.filter(
-          (module) =>
-            String(module.course?.id ?? module.course) === String(courseId) &&
-            module.is_active !== false,
-        );
-
-        const moduleIds = courseModules.map((module) => String(module.id));
-
-        const courseLessons = allLessons.filter(
-          (lesson) =>
-            moduleIds.includes(String(lesson.module?.id ?? lesson.module)) &&
-            lesson.is_active !== false,
-        );
+        const courseData = await getCourseById(courseId);
 
         if (!isMounted) return;
 
         setCourse(courseData);
+
+        let alreadyEnrolled = false;
+
+        try {
+          const enrollmentData = await getMyEnrollments();
+          const enrollmentList = getList(enrollmentData);
+
+          alreadyEnrolled = enrollmentList.some(
+            (enrollment) =>
+              String(enrollment.course?.id ?? enrollment.course) ===
+                String(courseId) && enrollment.is_active !== false,
+          );
+        } catch (enrollmentError) {
+          console.error("Failed to load enrollment status:", enrollmentError);
+        }
+
+        if (!isMounted) return;
+
+        setIsEnrolled(alreadyEnrolled);
+
+        // Do not request curriculum for an unenrolled student.
+        if (!alreadyEnrolled) return;
+
+        const { courseModules, courseLessons } =
+          await getCourseCurriculum(courseId);
+
+        if (!isMounted) return;
+
         setModules(courseModules);
         setLessons(courseLessons);
 
@@ -134,54 +167,33 @@ function CourseDetails() {
           setExpandedModules([String(courseModules[0].id)]);
         }
 
-        // Check whether the student is enrolled
-        try {
-          const enrollmentData = await getMyEnrollments();
+        if (courseModules.length > 0) {
+          setQuizLoading(true);
 
-          const enrollmentList = Array.isArray(enrollmentData)
-            ? enrollmentData
-            : enrollmentData.results || [];
+          try {
+            const quizEntries = await Promise.all(
+              courseModules.map(async (module) => {
+                const quizList = await getQuizzesWithAttempts(module.id);
+                return [String(module.id), quizList];
+              }),
+            );
 
-          const alreadyEnrolled = enrollmentList.some(
-            (enrollment) =>
-              String(enrollment.course?.id ?? enrollment.course) ===
-                String(courseId) && enrollment.is_active !== false,
-          );
+            if (isMounted) {
+              setQuizzesByModule(Object.fromEntries(quizEntries));
+            }
+          } catch (quizError) {
+            console.error("Failed to load quizzes:", quizError);
 
-          if (isMounted) {
-            setIsEnrolled(alreadyEnrolled);
-          }
-
-          if (alreadyEnrolled && courseModules.length > 0) {
-            setQuizLoading(true);
-
-            try {
-              const quizEntries = await Promise.all(
-                courseModules.map(async (module) => {
-                  const quizList = await getQuizzesWithAttempts(module.id);
-                  return [String(module.id), quizList];
-                }),
+            if (isMounted) {
+              setCurriculumError(
+                "Unable to load quizzes. Please refresh the page.",
               );
-
-              if (isMounted) {
-                setQuizzesByModule(Object.fromEntries(quizEntries));
-              }
-            } catch (quizError) {
-              console.error("Failed to load quizzes:", quizError);
-
-              if (isMounted) {
-                setCurriculumError(
-                  "Unable to load quizzes. Please refresh the page.",
-                );
-              }
-            } finally {
-              if (isMounted) {
-                setQuizLoading(false);
-              }
+            }
+          } finally {
+            if (isMounted) {
+              setQuizLoading(false);
             }
           }
-        } catch (enrollmentError) {
-          console.error("Failed to load enrollment status:", enrollmentError);
         }
       } catch (err) {
         console.error("Failed to load course:", err);
@@ -212,10 +224,11 @@ function CourseDetails() {
     );
   };
 
-  // Enroll in course
+  // Enroll in course and load curriculum after successful enrollment.
   const handleEnroll = async () => {
     setEnrolling(true);
     setEnrollmentMessage("");
+    setCurriculumError("");
 
     try {
       await enrollInCourse(courseId);
@@ -223,18 +236,36 @@ function CourseDetails() {
       setIsEnrolled(true);
       setEnrollmentMessage("You have successfully enrolled in this course!");
 
-      setQuizLoading(true);
+      try {
+        const { courseModules, courseLessons } =
+          await getCourseCurriculum(courseId);
 
-      const quizEntries = await Promise.all(
-        modules.map(async (module) => {
-          const quizList = await getQuizzesWithAttempts(module.id);
-          return [String(module.id), quizList];
-        }),
-      );
+        setModules(courseModules);
+        setLessons(courseLessons);
 
-      setQuizzesByModule(Object.fromEntries(quizEntries));
+        if (courseModules.length > 0) {
+          setExpandedModules([String(courseModules[0].id)]);
+        }
+
+        setQuizLoading(true);
+
+        const quizEntries = await Promise.all(
+          courseModules.map(async (module) => {
+            const quizList = await getQuizzesWithAttempts(module.id);
+            return [String(module.id), quizList];
+          }),
+        );
+
+        setQuizzesByModule(Object.fromEntries(quizEntries));
+      } catch (contentError) {
+        console.error("Failed to load course content:", contentError);
+
+        setCurriculumError(
+          "You are enrolled, but course content could not be loaded. Please refresh the page.",
+        );
+      }
     } catch (err) {
-      console.error("Enrollment or quiz loading failed:", err);
+      console.error("Enrollment failed:", err);
 
       const message =
         err.course?.[0] ||
@@ -507,183 +538,187 @@ function CourseDetails() {
       </div>
 
       {/* COURSE CURRICULUM */}
-      <div className="course-curriculum">
-        <div className="curriculum-heading">
-          <div>
-            <span>START LEARNING</span>
+      {/* COURSE CURRICULUM - VISIBLE ONLY AFTER ENROLLMENT */}
+      {isEnrolled && (
+        <div className="course-curriculum">
+          <div className="curriculum-heading">
+            <div>
+              <span>START LEARNING</span>
 
-            <h2>Course Curriculum</h2>
+              <h2>Course Curriculum</h2>
 
-            <p>Explore the modules and lessons included in this course.</p>
+              <p>Explore the modules and lessons included in this course.</p>
+            </div>
+
+            <div className="curriculum-count">
+              <span>{modules.length} Modules</span>
+              <span>{lessons.length} Lessons</span>
+            </div>
           </div>
 
-          <div className="curriculum-count">
-            <span>{modules.length} Modules</span>
-            <span>{lessons.length} Lessons</span>
-          </div>
-        </div>
+          {curriculumError && (
+            <p className="curriculum-error">{curriculumError}</p>
+          )}
 
-        {curriculumError && (
-          <p className="curriculum-error">{curriculumError}</p>
-        )}
+          {modules.length === 0 ? (
+            <div className="curriculum-empty">
+              <BookOpen size={35} />
 
-        {modules.length === 0 ? (
-          <div className="curriculum-empty">
-            <BookOpen size={35} />
+              <h3>Curriculum coming soon</h3>
 
-            <h3>Curriculum coming soon</h3>
+              <p>Course modules and lessons haven't been added yet.</p>
+            </div>
+          ) : (
+            <div className="curriculum-modules">
+              {modules.map((module, index) => {
+                const moduleId = String(module.id);
 
-            <p>Course modules and lessons haven't been added yet.</p>
-          </div>
-        ) : (
-          <div className="curriculum-modules">
-            {modules.map((module, index) => {
-              const moduleId = String(module.id);
+                const moduleLessons = lessons.filter(
+                  (lesson) =>
+                    String(lesson.module?.id ?? lesson.module) === moduleId,
+                );
 
-              const moduleLessons = lessons.filter(
-                (lesson) =>
-                  String(lesson.module?.id ?? lesson.module) === moduleId,
-              );
+                const isExpanded = expandedModules.includes(moduleId);
 
-              const isExpanded = expandedModules.includes(moduleId);
+                return (
+                  <div className="curriculum-module" key={module.id}>
+                    {/* MODULE HEADER */}
+                    <button
+                      type="button"
+                      className="module-header"
+                      onClick={() => toggleModule(moduleId)}
+                    >
+                      <div className="module-title">
+                        <span className="module-number">
+                          {String(index + 1).padStart(2, "0")}
+                        </span>
 
-              return (
-                <div className="curriculum-module" key={module.id}>
-                  {/* MODULE HEADER */}
-                  <button
-                    type="button"
-                    className="module-header"
-                    onClick={() => toggleModule(moduleId)}
-                  >
-                    <div className="module-title">
-                      <span className="module-number">
-                        {String(index + 1).padStart(2, "0")}
-                      </span>
+                        <div>
+                          <h3>{module.title}</h3>
 
-                      <div>
-                        <h3>{module.title}</h3>
-
-                        <p>{moduleLessons.length} Lessons</p>
+                          <p>{moduleLessons.length} Lessons</p>
+                        </div>
                       </div>
-                    </div>
 
-                    {isExpanded ? (
-                      <ChevronUp size={21} />
-                    ) : (
-                      <ChevronDown size={21} />
-                    )}
-                  </button>
-
-                  {/* MODULE LESSONS */}
-                  {isExpanded && (
-                    <div className="module-lessons">
-                      {module.description && (
-                        <p className="module-description">
-                          {module.description}
-                        </p>
-                      )}
-
-                      {moduleLessons.length === 0 ? (
-                        <p className="no-lessons">No lessons added yet.</p>
+                      {isExpanded ? (
+                        <ChevronUp size={21} />
                       ) : (
-                        moduleLessons.map((lesson) => {
-                          const isSelected =
-                            String(selectedLesson?.id) === String(lesson.id);
-
-                          return (
-                            <button
-                              type="button"
-                              className={`curriculum-lesson ${
-                                isSelected ? "active" : ""
-                              }`}
-                              key={lesson.id}
-                              onClick={() => setSelectedLesson(lesson)}
-                            >
-                              <span className="lesson-icon">
-                                {getLessonIcon(lesson.content_type)}
-                              </span>
-
-                              <div className="lesson-info">
-                                <h4>{lesson.title}</h4>
-
-                                <span>
-                                  {lesson.content_type?.toUpperCase()}
-                                </span>
-                              </div>
-
-                              {isSelected && (
-                                <CheckCircle
-                                  size={18}
-                                  className="lesson-selected-icon"
-                                />
-                              )}
-                            </button>
-                          );
-                        })
+                        <ChevronDown size={21} />
                       )}
-                      {/* MODULE QUIZZES */}
-                      {isEnrolled && (
-                        <div className="module-quizzes">
-                          <h4 className="module-quizzes-heading">
-                            Module Quizzes
-                          </h4>
+                    </button>
 
-                          {quizLoading ? (
-                            <p className="no-lessons">Loading quizzes...</p>
-                          ) : (quizzesByModule[moduleId] || []).length === 0 ? (
-                            <p className="no-lessons">
-                              No quizzes available for this module.
-                            </p>
-                          ) : (
-                            quizzesByModule[moduleId].map((quiz) => (
-                              <div className="module-quiz-card" key={quiz.id}>
-                                <div className="module-quiz-info">
-                                  <h4>{quiz.title}</h4>
+                    {/* MODULE LESSONS */}
+                    {isExpanded && (
+                      <div className="module-lessons">
+                        {module.description && (
+                          <p className="module-description">
+                            {module.description}
+                          </p>
+                        )}
 
-                                  {quiz.description && (
-                                    <p>{quiz.description}</p>
-                                  )}
+                        {moduleLessons.length === 0 ? (
+                          <p className="no-lessons">No lessons added yet.</p>
+                        ) : (
+                          moduleLessons.map((lesson) => {
+                            const isSelected =
+                              String(selectedLesson?.id) === String(lesson.id);
+
+                            return (
+                              <button
+                                type="button"
+                                className={`curriculum-lesson ${
+                                  isSelected ? "active" : ""
+                                }`}
+                                key={lesson.id}
+                                onClick={() => setSelectedLesson(lesson)}
+                              >
+                                <span className="lesson-icon">
+                                  {getLessonIcon(lesson.content_type)}
+                                </span>
+
+                                <div className="lesson-info">
+                                  <h4>{lesson.title}</h4>
 
                                   <span>
-                                    {quiz.total_marks} Marks
-                                    {" · "}
-                                    {quiz.duration_minutes} Minutes
+                                    {lesson.content_type?.toUpperCase()}
                                   </span>
                                 </div>
 
-                                <button
-                                  type="button"
-                                  className={`start-quiz-button ${
-                                    quiz.attempt_status === "submitted"
-                                      ? "quiz-completed-button"
-                                      : ""
-                                  }`}
-                                  onClick={() =>
-                                    navigate(`/quizzes/${quiz.id}`)
-                                  }
-                                >
-                                  {quiz.attempt_status === "submitted"
-                                    ? "View Result"
-                                    : quiz.attempt_status === "in_progress"
-                                      ? "Continue Quiz"
-                                      : "Start Quiz"}
-                                </button>
-                              </div>
-                            ))
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
+                                {isSelected && (
+                                  <CheckCircle
+                                    size={18}
+                                    className="lesson-selected-icon"
+                                  />
+                                )}
+                              </button>
+                            );
+                          })
+                        )}
+                        {/* MODULE QUIZZES */}
+                        {isEnrolled && (
+                          <div className="module-quizzes">
+                            <h4 className="module-quizzes-heading">
+                              Module Quizzes
+                            </h4>
 
-        {/* SELECTED LESSON CONTENT */}
-        {renderLessonContent()}
-      </div>
+                            {quizLoading ? (
+                              <p className="no-lessons">Loading quizzes...</p>
+                            ) : (quizzesByModule[moduleId] || []).length ===
+                              0 ? (
+                              <p className="no-lessons">
+                                No quizzes available for this module.
+                              </p>
+                            ) : (
+                              quizzesByModule[moduleId].map((quiz) => (
+                                <div className="module-quiz-card" key={quiz.id}>
+                                  <div className="module-quiz-info">
+                                    <h4>{quiz.title}</h4>
+
+                                    {quiz.description && (
+                                      <p>{quiz.description}</p>
+                                    )}
+
+                                    <span>
+                                      {quiz.total_marks} Marks
+                                      {" · "}
+                                      {quiz.duration_minutes} Minutes
+                                    </span>
+                                  </div>
+
+                                  <button
+                                    type="button"
+                                    className={`start-quiz-button ${
+                                      quiz.attempt_status === "submitted"
+                                        ? "quiz-completed-button"
+                                        : ""
+                                    }`}
+                                    onClick={() =>
+                                      navigate(`/quizzes/${quiz.id}`)
+                                    }
+                                  >
+                                    {quiz.attempt_status === "submitted"
+                                      ? "View Result"
+                                      : quiz.attempt_status === "in_progress"
+                                        ? "Continue Quiz"
+                                        : "Start Quiz"}
+                                  </button>
+                                </div>
+                              ))
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {/* SELECTED LESSON CONTENT */}
+          {renderLessonContent()}
+        </div>
+      )}
     </section>
   );
 }

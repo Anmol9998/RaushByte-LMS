@@ -1,19 +1,20 @@
-
 from django.utils import timezone
 
 from rest_framework import status
+from rest_framework.pagination import PageNumberPagination
 from rest_framework.response import Response
 from rest_framework.views import APIView
-from rest_framework.pagination import PageNumberPagination
 
+from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import (
     extend_schema,
     extend_schema_view,
     OpenApiParameter,
 )
-from drf_spectacular.types import OpenApiTypes
 
-from assignments.models import Assignment, AssignmentSubmission
+from assignments.models import Assignment
+from mentors.models import MentorCourseAssignment
+from submissions.models import Submission
 
 from .serializers import (
     MentorAssignmentSerializer,
@@ -23,13 +24,7 @@ from .serializers import (
     AssignmentActionResponseSerializer,
     AssignmentStatisticsSerializer,
 )
-
-from .permissions import IsMentor, IsAssignmentOwner
-
-
-# ---------------------------------------------------------------------
-# Reusable API documentation parameters
-# ---------------------------------------------------------------------
+from .permissions import IsMentor
 
 ASSIGNMENT_ID_PARAM = OpenApiParameter(
     name="assignment_id",
@@ -46,47 +41,62 @@ SUBMISSION_ID_PARAM = OpenApiParameter(
 )
 
 
-# ---------------------------------------------------------------------
-# Helper functions
-# ---------------------------------------------------------------------
-
-def _forbidden_response(
-    detail="Forbidden: only mentors can access this endpoint."
-):
-    return Response(
-        {"detail": detail},
-        status=status.HTTP_403_FORBIDDEN,
-    )
-
-
-# ---------------------------------------------------------------------
-# Pagination
-# ---------------------------------------------------------------------
-
 class StandardPagination(PageNumberPagination):
     page_size = 20
     page_size_query_param = "page_size"
 
 
-# ---------------------------------------------------------------------
-# Assignment List and Create
-# ---------------------------------------------------------------------
+def _has_course_access(mentor, course):
+    return MentorCourseAssignment.objects.filter(
+        mentor=mentor,
+        course=course,
+        is_active=True,
+    ).exists()
+
+
+def _get_mentor_assignment(mentor, assignment_id):
+    try:
+        assignment = Assignment.objects.get(
+            id=assignment_id,
+            created_by=mentor,
+            is_deleted=False,
+        )
+    except Assignment.DoesNotExist:
+        return None
+
+    if not _has_course_access(mentor, assignment.course):
+        return None
+
+    return assignment
+
+
+def _not_found():
+    return Response(
+        {"detail": "Assignment not found or access denied."},
+        status=status.HTTP_404_NOT_FOUND,
+    )
+
+
+def _submission_not_found():
+    return Response(
+        {"detail": "Submission not found."},
+        status=status.HTTP_404_NOT_FOUND,
+    )
+
+
+# ---------------------------------------------------------
+# Assignment list and creation
+# ---------------------------------------------------------
+
 
 @extend_schema_view(
     get=extend_schema(
-        operation_id="list_mentor_assignments",
-        summary="List mentor-created/managed assignments",
-        responses={200: OpenApiTypes.OBJECT},
+        summary="List mentor assignments",
         tags=["Mentor Assignments"],
     ),
     post=extend_schema(
-        operation_id="create_mentor_assignment",
         summary="Create assignment",
         request=MentorAssignmentSerializer,
-        responses={
-            201: MentorAssignmentSerializer,
-            400: OpenApiTypes.OBJECT,
-        },
         tags=["Mentor Assignments"],
     ),
 )
@@ -95,29 +105,25 @@ class AssignmentListCreateView(APIView):
     serializer_class = MentorAssignmentSerializer
 
     def get(self, request):
-        assignments = Assignment.objects.filter(
-            created_by=request.user,
-            is_deleted=False,
-        ).order_by("-created_at")
+        assignments = (
+            Assignment.objects.filter(
+                created_by=request.user,
+                is_deleted=False,
+                course__mentor_assignments__mentor=request.user,
+                course__mentor_assignments__is_active=True,
+            )
+            .distinct()
+            .order_by("-created_at")
+        )
 
         paginator = StandardPagination()
+        page = paginator.paginate_queryset(assignments, request)
 
-        page = paginator.paginate_queryset(
-            assignments,
-            request,
-        )
-
-        serializer = MentorAssignmentSerializer(
-            page,
-            many=True,
-        )
-
+        serializer = self.serializer_class(page, many=True)
         return paginator.get_paginated_response(serializer.data)
 
     def post(self, request):
-        serializer = MentorAssignmentSerializer(
-            data=request.data,
-        )
+        serializer = self.serializer_class(data=request.data)
 
         if not serializer.is_valid():
             return Response(
@@ -125,105 +131,52 @@ class AssignmentListCreateView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        assignment = serializer.save(
-            created_by=request.user,
-        )
+        course = serializer.validated_data["course"]
+
+        if not _has_course_access(request.user, course):
+            return Response(
+                {"detail": "You are not assigned to this course."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        assignment = serializer.save(created_by=request.user)
 
         return Response(
-            MentorAssignmentSerializer(assignment).data,
+            self.serializer_class(assignment).data,
             status=status.HTTP_201_CREATED,
         )
 
 
-# ---------------------------------------------------------------------
-# Assignment Detail, Update and Delete
-# ---------------------------------------------------------------------
+# ---------------------------------------------------------
+# Assignment detail, update and delete
+# ---------------------------------------------------------
 
-@extend_schema_view(
-    get=extend_schema(
-        operation_id="view_mentor_assignment",
-        summary="View assignment",
-        parameters=[ASSIGNMENT_ID_PARAM],
-        responses={
-            200: MentorAssignmentSerializer,
-            404: OpenApiTypes.OBJECT,
-        },
-        tags=["Mentor Assignments"],
-    ),
-    patch=extend_schema(
-        operation_id="update_mentor_assignment",
-        summary="Update assignment",
-        request=MentorAssignmentSerializer,
-        parameters=[ASSIGNMENT_ID_PARAM],
-        responses={
-            200: MentorAssignmentSerializer,
-            400: OpenApiTypes.OBJECT,
-            404: OpenApiTypes.OBJECT,
-            409: OpenApiTypes.OBJECT,
-        },
-        tags=["Mentor Assignments"],
-    ),
-    delete=extend_schema(
-        operation_id="archive_mentor_assignment",
-        summary="Archive assignment",
-        parameters=[ASSIGNMENT_ID_PARAM],
-        responses={
-            200: AssignmentActionResponseSerializer,
-            204: None,
-            404: OpenApiTypes.OBJECT,
-        },
-        tags=["Mentor Assignments"],
-    ),
-)
+
 class AssignmentDetailView(APIView):
-    permission_classes = [IsMentor, IsAssignmentOwner]
-    lookup_url_kwarg = "assignment_id"
+    permission_classes = [IsMentor]
     serializer_class = MentorAssignmentSerializer
 
-    def get_object(self, assignment_id: str):
-        try:
-            return Assignment.objects.get(
-                id=assignment_id,
-                is_deleted=False,
-            )
-        except Assignment.DoesNotExist:
-            return None
-
     def get(self, request, assignment_id):
-        assignment = self.get_object(assignment_id)
+        assignment = _get_mentor_assignment(request.user, assignment_id)
 
         if not assignment:
-            return Response(
-                {"detail": "Assignment not found."},
-                status=status.HTTP_404_NOT_FOUND,
-            )
+            return _not_found()
 
-        return Response(
-            MentorAssignmentSerializer(assignment).data,
-            status=status.HTTP_200_OK,
-        )
+        return Response(self.serializer_class(assignment).data)
 
     def patch(self, request, assignment_id):
-        assignment = self.get_object(assignment_id)
+        assignment = _get_mentor_assignment(request.user, assignment_id)
 
         if not assignment:
-            return Response(
-                {"detail": "Assignment not found."},
-                status=status.HTTP_404_NOT_FOUND,
-            )
+            return _not_found()
 
         if assignment.status in ("closed", "archived"):
             return Response(
-                {
-                    "detail": (
-                        "Cannot modify a %s assignment."
-                        % assignment.status
-                    )
-                },
+                {"detail": "This assignment cannot be modified."},
                 status=status.HTTP_409_CONFLICT,
             )
 
-        serializer = MentorAssignmentSerializer(
+        serializer = self.serializer_class(
             assignment,
             data=request.data,
             partial=True,
@@ -235,283 +188,199 @@ class AssignmentDetailView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        course = serializer.validated_data.get("course", assignment.course)
+
+        if not _has_course_access(request.user, course):
+            return Response(
+                {"detail": "You are not assigned to this course."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
         serializer.save()
 
-        return Response(
-            MentorAssignmentSerializer(assignment).data,
-            status=status.HTTP_200_OK,
-        )
+        return Response(self.serializer_class(assignment).data)
 
     def delete(self, request, assignment_id):
-        assignment = self.get_object(assignment_id)
+        assignment = _get_mentor_assignment(request.user, assignment_id)
 
         if not assignment:
-            return Response(
-                {"detail": "Assignment not found."},
-                status=status.HTTP_404_NOT_FOUND,
-            )
+            return _not_found()
 
-        if assignment.submissions.exists():
+        if assignment.student_submissions.exists():
             assignment.status = "archived"
-
-            assignment.save(
-                update_fields=["status", "updated_at"],
-            )
+            assignment.save(update_fields=["status", "updated_at"])
 
             return Response(
-                {"detail": "Assignment archived."},
+                {"detail": "Assignment archived because submissions exist."},
                 status=status.HTTP_200_OK,
             )
 
         assignment.soft_delete()
 
-        return Response(
-            status=status.HTTP_204_NO_CONTENT,
-        )
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
-# ---------------------------------------------------------------------
-# Publish Assignment
-# ---------------------------------------------------------------------
+# ---------------------------------------------------------
+# Publish assignment
+# ---------------------------------------------------------
 
-@extend_schema(
-    summary="Publish assignment",
-    request=None,
-    parameters=[ASSIGNMENT_ID_PARAM],
-    responses={
-        200: AssignmentActionResponseSerializer,
-        404: OpenApiTypes.OBJECT,
-        409: OpenApiTypes.OBJECT,
-    },
-    tags=["Mentor Assignments"],
-)
+
 class AssignmentPublishView(APIView):
-    permission_classes = [IsMentor, IsAssignmentOwner]
+    permission_classes = [IsMentor]
 
+    @extend_schema(
+        summary="Publish assignment",
+        parameters=[ASSIGNMENT_ID_PARAM],
+        request=None,
+        tags=["Mentor Assignments"],
+    )
     def post(self, request, assignment_id):
-        try:
-            assignment = Assignment.objects.get(
-                id=assignment_id,
-                created_by=request.user,
-                is_deleted=False,
-            )
-        except Assignment.DoesNotExist:
-            return Response(
-                {"detail": "Assignment not found."},
-                status=status.HTTP_404_NOT_FOUND,
-            )
+        assignment = _get_mentor_assignment(request.user, assignment_id)
+
+        if not assignment:
+            return _not_found()
 
         if assignment.status == "published":
             return Response(
-                {"detail": "Assignment already published."},
+                {"detail": "Assignment is already published."},
+                status=status.HTTP_409_CONFLICT,
+            )
+
+        if assignment.status in ("closed", "archived"):
+            return Response(
+                {"detail": "Closed or archived assignments cannot be published."},
                 status=status.HTTP_409_CONFLICT,
             )
 
         assignment.status = "published"
+        assignment.save(update_fields=["status", "updated_at"])
 
-        assignment.save(
-            update_fields=["status", "updated_at"],
-        )
-
-        return Response(
-            {"detail": "Assignment published."},
-            status=status.HTTP_200_OK,
-        )
+        return Response({"detail": "Assignment published."})
 
 
-# ---------------------------------------------------------------------
-# Close Assignment
-# ---------------------------------------------------------------------
+# ---------------------------------------------------------
+# Close assignment
+# ---------------------------------------------------------
 
-@extend_schema(
-    summary="Close submissions",
-    request=None,
-    parameters=[ASSIGNMENT_ID_PARAM],
-    responses={
-        200: AssignmentActionResponseSerializer,
-        404: OpenApiTypes.OBJECT,
-        409: OpenApiTypes.OBJECT,
-    },
-    tags=["Mentor Assignments"],
-)
+
 class AssignmentCloseView(APIView):
-    permission_classes = [IsMentor, IsAssignmentOwner]
+    permission_classes = [IsMentor]
 
+    @extend_schema(
+        summary="Close assignment submissions",
+        parameters=[ASSIGNMENT_ID_PARAM],
+        request=None,
+        tags=["Mentor Assignments"],
+    )
     def post(self, request, assignment_id):
-        try:
-            assignment = Assignment.objects.get(
-                id=assignment_id,
-                created_by=request.user,
-                is_deleted=False,
-            )
-        except Assignment.DoesNotExist:
-            return Response(
-                {"detail": "Assignment not found."},
-                status=status.HTTP_404_NOT_FOUND,
-            )
+        assignment = _get_mentor_assignment(request.user, assignment_id)
+
+        if not assignment:
+            return _not_found()
 
         if assignment.status == "closed":
             return Response(
-                {"detail": "Assignment already closed."},
+                {"detail": "Assignment is already closed."},
                 status=status.HTTP_409_CONFLICT,
             )
 
         assignment.status = "closed"
+        assignment.save(update_fields=["status", "updated_at"])
 
-        assignment.save(
-            update_fields=["status", "updated_at"],
-        )
-
-        return Response(
-            {"detail": "Submissions closed."},
-            status=status.HTTP_200_OK,
-        )
+        return Response({"detail": "Submissions closed."})
 
 
-# ---------------------------------------------------------------------
-# Assignment Submissions
-# ---------------------------------------------------------------------
+# ---------------------------------------------------------
+# List submissions for an assignment
+# ---------------------------------------------------------
 
-@extend_schema_view(
-    get=extend_schema(
-        operation_id="mentor_assignment_submission_list",
-        summary="List assignment submissions",
-        parameters=[ASSIGNMENT_ID_PARAM],
-        responses={
-            200: OpenApiTypes.OBJECT,
-        },
-        tags=["Mentor Assignments"],
-    )
-)
+
 class AssignmentSubmissionsView(APIView):
-    permission_classes = [IsMentor, IsAssignmentOwner]
+    permission_classes = [IsMentor]
     serializer_class = AssignmentSubmissionSerializer
 
     def get(self, request, assignment_id):
-        try:
-            assignment = Assignment.objects.get(
-                id=assignment_id,
-                created_by=request.user,
-                is_deleted=False,
-            )
-        except Assignment.DoesNotExist:
-            return Response(
-                {"detail": "Assignment not found."},
-                status=status.HTTP_404_NOT_FOUND,
-            )
+        assignment = _get_mentor_assignment(request.user, assignment_id)
 
-        submissions = assignment.submissions.filter(
-            is_deleted=False,
-        ).order_by("-submitted_at")
+        if not assignment:
+            return _not_found()
+
+        submissions = (
+            Submission.objects.filter(
+                assignment=assignment,
+                is_active=True,
+            )
+            .select_related("student", "reviewed_by")
+            .order_by("-submitted_at")
+        )
 
         paginator = StandardPagination()
+        page = paginator.paginate_queryset(submissions, request)
 
-        page = paginator.paginate_queryset(
-            submissions,
-            request,
-        )
-
-        serializer = AssignmentSubmissionSerializer(
-            page,
-            many=True,
-        )
-
+        serializer = self.serializer_class(page, many=True)
         return paginator.get_paginated_response(serializer.data)
 
 
-# ---------------------------------------------------------------------
-# Assignment Submission Detail
-# ---------------------------------------------------------------------
+# ---------------------------------------------------------
+# Submission detail
+# ---------------------------------------------------------
 
-@extend_schema_view(
-    get=extend_schema(
-        operation_id="mentor_assignment_submission_retrieve",
-        summary="Retrieve assignment submission",
-        parameters=[
-            ASSIGNMENT_ID_PARAM,
-            SUBMISSION_ID_PARAM,
-        ],
-        responses={
-            200: AssignmentSubmissionSerializer,
-        },
-        tags=["Mentor Assignments"],
-    )
-)
+
 class AssignmentSubmissionDetailView(APIView):
-    permission_classes = [IsMentor, IsAssignmentOwner]
+    permission_classes = [IsMentor]
     serializer_class = AssignmentSubmissionSerializer
 
     def get(self, request, assignment_id, submission_id):
+        assignment = _get_mentor_assignment(request.user, assignment_id)
+
+        if not assignment:
+            return _not_found()
+
         try:
-            submission = AssignmentSubmission.objects.get(
+            submission = Submission.objects.select_related(
+                "student", "reviewed_by"
+            ).get(
                 id=submission_id,
-                assignment_id=assignment_id,
-                is_deleted=False,
+                assignment=assignment,
+                is_active=True,
             )
-        except AssignmentSubmission.DoesNotExist:
-            return Response(
-                {"detail": "Submission not found."},
-                status=status.HTTP_404_NOT_FOUND,
-            )
+        except Submission.DoesNotExist:
+            return _submission_not_found()
 
-        if str(submission.assignment.created_by_id) != str(request.user.id):
-            return _forbidden_response()
-
-        return Response(
-            AssignmentSubmissionSerializer(submission).data,
-            status=status.HTTP_200_OK,
-        )
+        return Response(self.serializer_class(submission).data)
 
 
-# ---------------------------------------------------------------------
-# Grade Submission
-# ---------------------------------------------------------------------
+# ---------------------------------------------------------
+# Grade submission
+# ---------------------------------------------------------
 
-@extend_schema(
-    summary="Evaluate submission",
-    request=GradeSubmissionSerializer,
-    parameters=[
-        ASSIGNMENT_ID_PARAM,
-        SUBMISSION_ID_PARAM,
-    ],
-    responses={
-        200: AssignmentSubmissionSerializer,
-        400: OpenApiTypes.OBJECT,
-        403: OpenApiTypes.OBJECT,
-        404: OpenApiTypes.OBJECT,
-        409: OpenApiTypes.OBJECT,
-    },
-    tags=["Mentor Assignments"],
-)
+
 class GradeSubmissionView(APIView):
-    permission_classes = [IsMentor, IsAssignmentOwner]
+    permission_classes = [IsMentor]
     serializer_class = GradeSubmissionSerializer
 
     def post(self, request, assignment_id, submission_id):
+        assignment = _get_mentor_assignment(request.user, assignment_id)
+
+        if not assignment:
+            return _not_found()
+
         try:
-            submission = AssignmentSubmission.objects.get(
+            submission = Submission.objects.get(
                 id=submission_id,
-                assignment_id=assignment_id,
-                is_deleted=False,
+                assignment=assignment,
+                is_active=True,
             )
-        except AssignmentSubmission.DoesNotExist:
-            return Response(
-                {"detail": "Submission not found."},
-                status=status.HTTP_404_NOT_FOUND,
-            )
+        except Submission.DoesNotExist:
+            return _submission_not_found()
 
-        if str(submission.assignment.created_by_id) != str(request.user.id):
-            return _forbidden_response()
-
-        if submission.status == "finalized":
+        if submission.status == "resubmission_requested":
             return Response(
-                {"detail": "Submission already finalized."},
+                {"detail": "The student must submit the requested corrections first."},
                 status=status.HTTP_409_CONFLICT,
             )
 
-        serializer = GradeSubmissionSerializer(
-            data=request.data,
-        )
+        serializer = self.serializer_class(data=request.data)
 
         if not serializer.is_valid():
             return Response(
@@ -521,23 +390,18 @@ class GradeSubmissionView(APIView):
 
         marks = serializer.validated_data["marks_obtained"]
 
-        if marks > submission.assignment.total_marks:
+        if marks > assignment.total_marks:
             return Response(
-                {"detail": "Marks obtained exceed total marks."},
+                {"detail": "Marks cannot exceed total marks."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
         submission.marks_obtained = marks
-        submission.feedback = serializer.validated_data.get(
-            "feedback",
-            "",
-        )
-        submission.status = serializer.validated_data.get(
-            "status",
-            "graded",
-        )
-        submission.graded_by = request.user
-        submission.graded_at = timezone.now()
+        submission.feedback = serializer.validated_data.get("feedback", "")
+        submission.status = "graded"
+        submission.is_graded = True
+        submission.reviewed_by = request.user
+        submission.reviewed_at = timezone.now()
 
         submission.save()
 
@@ -547,165 +411,120 @@ class GradeSubmissionView(APIView):
         )
 
 
-# ---------------------------------------------------------------------
-# Submission Feedback
-# ---------------------------------------------------------------------
+# ---------------------------------------------------------
+# Submission feedback
+# ---------------------------------------------------------
 
-@extend_schema(
-    summary="Provide feedback",
-    request=SubmissionFeedbackSerializer,
-    parameters=[
-        ASSIGNMENT_ID_PARAM,
-        SUBMISSION_ID_PARAM,
-    ],
-    responses={
-        200: AssignmentActionResponseSerializer,
-        400: OpenApiTypes.OBJECT,
-        403: OpenApiTypes.OBJECT,
-        404: OpenApiTypes.OBJECT,
-    },
-    tags=["Mentor Assignments"],
-)
+
 class SubmissionFeedbackView(APIView):
-    permission_classes = [IsMentor, IsAssignmentOwner]
+    permission_classes = [IsMentor]
 
     def post(self, request, assignment_id, submission_id):
+        assignment = _get_mentor_assignment(request.user, assignment_id)
+
+        if not assignment:
+            return _not_found()
+
         try:
-            submission = AssignmentSubmission.objects.get(
+            submission = Submission.objects.get(
                 id=submission_id,
-                assignment_id=assignment_id,
-                is_deleted=False,
+                assignment=assignment,
+                is_active=True,
             )
-        except AssignmentSubmission.DoesNotExist:
-            return Response(
-                {"detail": "Submission not found."},
-                status=status.HTTP_404_NOT_FOUND,
-            )
+        except Submission.DoesNotExist:
+            return _submission_not_found()
 
-        if str(submission.assignment.created_by_id) != str(request.user.id):
-            return _forbidden_response()
-
-        serializer = SubmissionFeedbackSerializer(
-            data=request.data,
-        )
-
+        serializer = SubmissionFeedbackSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
-        feedback = serializer.validated_data["feedback"]
-
-        submission.feedback = feedback
-
+        submission.feedback = serializer.validated_data.get("feedback", "")
+        submission.reviewed_by = request.user
+        submission.reviewed_at = timezone.now()
         submission.save(
-            update_fields=["feedback", "updated_at"],
+            update_fields=[
+                "feedback",
+                "reviewed_by",
+                "reviewed_at",
+                "updated_at",
+            ]
         )
 
-        return Response(
-            {"detail": "Feedback provided."},
-            status=status.HTTP_200_OK,
-        )
+        return Response({"detail": "Feedback saved."})
 
 
-# ---------------------------------------------------------------------
-# Request Resubmission
-# ---------------------------------------------------------------------
+# ---------------------------------------------------------
+# Request resubmission
+# ---------------------------------------------------------
 
-@extend_schema(
-    summary="Request correction",
-    request=None,
-    parameters=[
-        ASSIGNMENT_ID_PARAM,
-        SUBMISSION_ID_PARAM,
-    ],
-    responses={
-        200: AssignmentActionResponseSerializer,
-        403: OpenApiTypes.OBJECT,
-        404: OpenApiTypes.OBJECT,
-        409: OpenApiTypes.OBJECT,
-    },
-    tags=["Mentor Assignments"],
-)
+
 class RequestResubmissionView(APIView):
-    permission_classes = [IsMentor, IsAssignmentOwner]
+    permission_classes = [IsMentor]
 
     def post(self, request, assignment_id, submission_id):
+        assignment = _get_mentor_assignment(request.user, assignment_id)
+
+        if not assignment:
+            return _not_found()
+
         try:
-            submission = AssignmentSubmission.objects.get(
+            submission = Submission.objects.get(
                 id=submission_id,
-                assignment_id=assignment_id,
-                is_deleted=False,
+                assignment=assignment,
+                is_active=True,
             )
-        except AssignmentSubmission.DoesNotExist:
-            return Response(
-                {"detail": "Submission not found."},
-                status=status.HTTP_404_NOT_FOUND,
-            )
+        except Submission.DoesNotExist:
+            return _submission_not_found()
 
-        if str(submission.assignment.created_by_id) != str(request.user.id):
-            return _forbidden_response()
-
-        if submission.assignment.status == "closed":
+        if assignment.status == "closed":
             return Response(
-                {"detail": "Assignment has been closed."},
+                {"detail": "Assignment is closed."},
                 status=status.HTTP_409_CONFLICT,
             )
 
-        if not submission.assignment.allow_resubmission:
+        if not assignment.allow_resubmission:
             return Response(
-                {
-                    "detail": (
-                        "Resubmission not allowed for this assignment."
-                    )
-                },
+                {"detail": "Resubmission is not allowed."},
                 status=status.HTTP_409_CONFLICT,
             )
 
         submission.status = "resubmission_requested"
+        submission.is_graded = False
+        submission.marks_obtained = None
+        submission.reviewed_by = request.user
+        submission.reviewed_at = timezone.now()
 
-        submission.save(
-            update_fields=["status", "updated_at"],
-        )
+        submission.save()
 
-        return Response(
-            {"detail": "Resubmission requested."},
-            status=status.HTTP_200_OK,
-        )
+        return Response({"detail": "Corrections requested from student."})
 
 
-# ---------------------------------------------------------------------
-# Assignment Statistics
-# ---------------------------------------------------------------------
+# ---------------------------------------------------------
+# Assignment statistics
+# ---------------------------------------------------------
 
-@extend_schema(
-    summary="View submission statistics",
-    parameters=[ASSIGNMENT_ID_PARAM],
-    responses={
-        200: AssignmentStatisticsSerializer,
-        404: OpenApiTypes.OBJECT,
-    },
-    tags=["Mentor Assignments"],
-)
+
 class AssignmentStatisticsView(APIView):
-    permission_classes = [IsMentor, IsAssignmentOwner]
+    permission_classes = [IsMentor]
 
+    @extend_schema(
+        summary="View assignment submission statistics",
+        parameters=[ASSIGNMENT_ID_PARAM],
+        responses={200: AssignmentStatisticsSerializer},
+        tags=["Mentor Assignments"],
+    )
     def get(self, request, assignment_id):
-        try:
-            assignment = Assignment.objects.get(
-                id=assignment_id,
-                created_by=request.user,
-                is_deleted=False,
-            )
-        except Assignment.DoesNotExist:
-            return Response(
-                {"detail": "Assignment not found."},
-                status=status.HTTP_404_NOT_FOUND,
-            )
+        assignment = _get_mentor_assignment(request.user, assignment_id)
 
-        submissions = assignment.submissions.filter(
-            is_deleted=False,
+        if not assignment:
+            return _not_found()
+
+        submissions = Submission.objects.filter(
+            assignment=assignment,
+            is_active=True,
         )
 
         total = submissions.count()
-        graded = submissions.filter(status="graded").count()
+        graded = submissions.filter(is_graded=True).count()
 
         return Response(
             {
@@ -713,42 +532,36 @@ class AssignmentStatisticsView(APIView):
                 "total_submissions": total,
                 "graded": graded,
                 "pending": total - graded,
-            },
-            status=status.HTTP_200_OK,
+            }
         )
 
 
-# ---------------------------------------------------------------------
-# Pending Evaluations
-# ---------------------------------------------------------------------
+# ---------------------------------------------------------
+# Pending evaluations
+# ---------------------------------------------------------
 
-@extend_schema(
-    summary="View submissions awaiting grading",
-    responses={200: OpenApiTypes.OBJECT},
-    tags=["Mentor Assignments"],
-)
+
 class PendingEvaluationView(APIView):
     permission_classes = [IsMentor]
     serializer_class = AssignmentSubmissionSerializer
 
     def get(self, request):
-        submissions = AssignmentSubmission.objects.filter(
-            assignment__created_by=request.user,
-            assignment__is_deleted=False,
-            is_deleted=False,
-            status="submitted",
-        ).order_by("-submitted_at")
+        submissions = (
+            Submission.objects.filter(
+                assignment__created_by=request.user,
+                assignment__is_deleted=False,
+                assignment__course__mentor_assignments__mentor=request.user,
+                assignment__course__mentor_assignments__is_active=True,
+                is_active=True,
+                status="submitted",
+            )
+            .select_related("assignment", "student", "reviewed_by")
+            .distinct()
+            .order_by("-submitted_at")
+        )
 
         paginator = StandardPagination()
+        page = paginator.paginate_queryset(submissions, request)
 
-        page = paginator.paginate_queryset(
-            submissions,
-            request,
-        )
-
-        serializer = AssignmentSubmissionSerializer(
-            page,
-            many=True,
-        )
-
+        serializer = self.serializer_class(page, many=True)
         return paginator.get_paginated_response(serializer.data)

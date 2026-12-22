@@ -75,3 +75,4 @@ class AssignMentorToCourseSerializer(serializers.Serializer):
         ],
         default="instructor",
     )
+    is_active = serializers.BooleanField(required=False)
