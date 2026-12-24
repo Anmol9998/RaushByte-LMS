@@ -7,6 +7,7 @@ from .views import (
     MentorCourseStudentsView,
     MentorCourseStatisticsView,
     MentorCourseCurriculumView,
+    MentorCourseStudentDetailsView,
 )
 
 urlpatterns = [
@@ -40,5 +41,10 @@ urlpatterns = [
         r"^(?P<course_id>[^/.]+)/curriculum/?$",
         MentorCourseCurriculumView.as_view(),
         name="mentor-course-curriculum",
+    ),
+    re_path(
+        r"^(?P<course_id>[^/.]+)/students/(?P<student_id>[^/.]+)/details/?$",
+        MentorCourseStudentDetailsView.as_view(),
+        name="mentor-course-student-details",
     ),
 ]

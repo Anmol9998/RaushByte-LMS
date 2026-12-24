@@ -299,3 +299,36 @@ export async function removeCourseMentor(courseId, mentorId) {
 
   return true;
 }
+
+// Get completed lessons for an enrollment
+export async function getLessonCompletions(enrollmentId) {
+  const response = await fetch(
+    `${API_BASE_URL}/lesson-completions/?enrollment=${enrollmentId}`,
+    {
+      method: "GET",
+      headers: getAuthHeaders(),
+    },
+  );
+
+  const data = await response.json();
+  if (!response.ok) throw data;
+
+  return data;
+}
+
+// Mark a lesson as completed
+export async function completeLesson(enrollmentId, lessonId) {
+  const response = await fetch(`${API_BASE_URL}/lesson-completions/`, {
+    method: "POST",
+    headers: getAuthHeaders(),
+    body: JSON.stringify({
+      enrollment: enrollmentId,
+      lesson: lessonId,
+    }),
+  });
+
+  const data = await response.json();
+  if (!response.ok) throw data;
+
+  return data;
+}

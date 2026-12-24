@@ -8,11 +8,7 @@ export const getMentorCourses = async () => {
   });
 
   const data = await response.json();
-
-  if (!response.ok) {
-    throw data;
-  }
-
+  if (!response.ok) throw data;
   return data;
 };
 
@@ -24,11 +20,7 @@ export const getMentorCourseDetails = async (courseId) => {
   });
 
   const data = await response.json();
-
-  if (!response.ok) {
-    throw data;
-  }
-
+  if (!response.ok) throw data;
   return data;
 };
 
@@ -43,11 +35,7 @@ export const getMentorCourseStudents = async (courseId) => {
   );
 
   const data = await response.json();
-
-  if (!response.ok) {
-    throw data;
-  }
-
+  if (!response.ok) throw data;
   return data;
 };
 
@@ -62,11 +50,7 @@ export const getMentorCourseStatistics = async (courseId) => {
   );
 
   const data = await response.json();
-
-  if (!response.ok) {
-    throw data;
-  }
-
+  if (!response.ok) throw data;
   return data;
 };
 
@@ -78,11 +62,7 @@ export const getMentorAssignments = async () => {
   });
 
   const data = await response.json();
-
-  if (!response.ok) {
-    throw data;
-  }
-
+  if (!response.ok) throw data;
   return data;
 };
 
@@ -97,14 +77,11 @@ export const getMentorPendingEvaluations = async () => {
   );
 
   const data = await response.json();
-
-  if (!response.ok) {
-    throw data;
-  }
-
+  if (!response.ok) throw data;
   return data;
 };
 
+// Create a new assignment.
 export const createMentorAssignment = async (assignmentData) => {
   const response = await fetch(`${API_BASE_URL}/mentors/assignments/`, {
     method: "POST",
@@ -113,11 +90,23 @@ export const createMentorAssignment = async (assignmentData) => {
   });
 
   const data = await response.json();
+  if (!response.ok) throw data;
+  return data;
+};
 
-  if (!response.ok) {
-    throw data;
-  }
+// Update an existing assignment.
+export const updateMentorAssignment = async (assignmentId, assignmentData) => {
+  const response = await fetch(
+    `${API_BASE_URL}/mentors/assignments/${assignmentId}/`,
+    {
+      method: "PATCH",
+      headers: getAuthHeaders(),
+      body: JSON.stringify(assignmentData),
+    },
+  );
 
+  const data = await response.json();
+  if (!response.ok) throw data;
   return data;
 };
 
@@ -131,16 +120,12 @@ export const deleteMentorAssignment = async (assignmentId) => {
     },
   );
 
-  // Backend returns 204 when deleted or 200 when archived.
   if (response.status === 204) {
     return { success: true, archived: false };
   }
 
   const data = await response.json();
-
-  if (!response.ok) {
-    throw data;
-  }
+  if (!response.ok) throw data;
 
   return {
     success: true,
@@ -160,11 +145,7 @@ export const publishMentorAssignment = async (assignmentId) => {
   );
 
   const data = await response.json();
-
-  if (!response.ok) {
-    throw data;
-  }
-
+  if (!response.ok) throw data;
   return data;
 };
 
@@ -179,11 +160,22 @@ export const getMentorSubmission = async (assignmentId, submissionId) => {
   );
 
   const data = await response.json();
+  if (!response.ok) throw data;
+  return data;
+};
 
-  if (!response.ok) {
-    throw data;
-  }
+// Fetch all submissions for a specific assignment.
+export const getMentorAssignmentSubmissions = async (assignmentId) => {
+  const response = await fetch(
+    `${API_BASE_URL}/mentors/assignments/${assignmentId}/submissions/`,
+    {
+      method: "GET",
+      headers: getAuthHeaders(),
+    },
+  );
 
+  const data = await response.json();
+  if (!response.ok) throw data;
   return data;
 };
 
@@ -203,10 +195,36 @@ export const gradeMentorSubmission = async (
   );
 
   const data = await response.json();
+  if (!response.ok) throw data;
+  return data;
+};
 
-  if (!response.ok) {
-    throw data;
-  }
+// Request a student to resubmit an assignment.
+export const requestMentorResubmission = async (assignmentId, submissionId) => {
+  const response = await fetch(
+    `${API_BASE_URL}/mentors/assignments/${assignmentId}/submissions/${submissionId}/request-resubmission/`,
+    {
+      method: "POST",
+      headers: getAuthHeaders(),
+    },
+  );
 
+  const data = await response.json();
+  if (!response.ok) throw data;
+  return data;
+};
+
+// Fetch detailed progress and performance of a student in a course.
+export const getMentorCourseStudentDetails = async (courseId, studentId) => {
+  const response = await fetch(
+    `${API_BASE_URL}/mentors/courses/${courseId}/students/${studentId}/details/`,
+    {
+      method: "GET",
+      headers: getAuthHeaders(),
+    },
+  );
+
+  const data = await response.json();
+  if (!response.ok) throw data;
   return data;
 };

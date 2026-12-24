@@ -15,19 +15,24 @@ import {
   CalendarDays,
   Settings,
   Plus,
+  Pencil,
   X,
-  Trash2,
 } from "lucide-react";
 
 import { useAuth } from "../../context/AuthContext";
+import CertificateApprovals from "./CertificateApprovals";
+
 import "./MentorDashboard.css";
 import {
   getMentorCourses,
   getMentorAssignments,
   getMentorPendingEvaluations,
+  getMentorAssignmentSubmissions,
+  requestMentorResubmission,
   createMentorAssignment,
-  deleteMentorAssignment,
-  publishMentorAssignment,
+  updateMentorAssignment,
+  getMentorCourseStudents,
+  getMentorCourseStudentDetails,
 } from "../../services/modules/mentor.service";
 
 function MentorDashboard() {
@@ -35,19 +40,27 @@ function MentorDashboard() {
   const [courses, setCourses] = useState([]);
   const [coursesLoading, setCoursesLoading] = useState(false);
   const [coursesError, setCoursesError] = useState("");
+  const [mentorStudents, setMentorStudents] = useState([]);
+  const [studentsLoading, setStudentsLoading] = useState(false);
+  const [studentsError, setStudentsError] = useState("");
+  const [studentSearch, setStudentSearch] = useState("");
+  const [studentCourseFilter, setStudentCourseFilter] = useState("all");
+  const [selectedStudent, setSelectedStudent] = useState(null);
+  const [studentDetails, setStudentDetails] = useState(null);
+  const [detailsLoading, setDetailsLoading] = useState(false);
+  const [detailsError, setDetailsError] = useState("");
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const [assignments, setAssignments] = useState([]);
   const [pendingEvaluations, setPendingEvaluations] = useState([]);
+  const [gradedSubmissions, setGradedSubmissions] = useState([]);
+  const [resubmissionLoadingId, setResubmissionLoadingId] = useState(null);
   const [assignmentsLoading, setAssignmentsLoading] = useState(false);
   const [assignmentsError, setAssignmentsError] = useState("");
   const [showAssignmentForm, setShowAssignmentForm] = useState(false);
   const [creatingAssignment, setCreatingAssignment] = useState(false);
+  const [editingAssignmentId, setEditingAssignmentId] = useState(null);
   const [createAssignmentError, setCreateAssignmentError] = useState("");
-  const [deletingAssignmentId, setDeletingAssignmentId] = useState(null);
-  const [deleteAssignmentError, setDeleteAssignmentError] = useState("");
-  const [publishingAssignmentId, setPublishingAssignmentId] = useState(null);
-
   const [assignmentForm, setAssignmentForm] = useState({
     title: "",
     description: "",
@@ -63,6 +76,7 @@ function MentorDashboard() {
     { id: "courses", label: "My Courses", icon: BookOpen },
     { id: "assignments", label: "Assignments", icon: ClipboardList },
     { id: "students", label: "Students", icon: Users },
+    { id: "certificates", label: "Certificate Approvals", icon: GraduationCap },
   ];
 
   const stats = [
@@ -97,6 +111,7 @@ function MentorDashboard() {
     courses: "My Courses",
     assignments: "Assignments",
     students: "Students",
+    certificates: "Certificate Approvals",
   };
 
   const handleLogout = () => {
@@ -133,6 +148,65 @@ function MentorDashboard() {
   }, [activeSection]);
 
   useEffect(() => {
+    if (activeSection !== "students") return;
+
+    let cancelled = false;
+
+    const fetchStudents = async () => {
+      try {
+        setStudentsLoading(true);
+        setStudentsError("");
+        setMentorStudents([]);
+
+        // First fetch only courses assigned to the logged-in mentor.
+        const courseData = await getMentorCourses();
+        const assignedCourses = Array.isArray(courseData)
+          ? courseData
+          : courseData.results || [];
+
+        if (cancelled) return;
+        setCourses(assignedCourses);
+
+        // The backend verifies the mentor's assignment for every course.
+        const courseStudentResponses = await Promise.all(
+          assignedCourses.map(async (course) => {
+            const response = await getMentorCourseStudents(course.id);
+            const students = Array.isArray(response)
+              ? response
+              : response.results || [];
+
+            return students.map((student) => ({
+              ...student,
+              course_id: String(course.id),
+              course_title: course.title || course.name || "Untitled course",
+            }));
+          }),
+        );
+
+        if (!cancelled) {
+          setMentorStudents(courseStudentResponses.flat());
+        }
+      } catch (error) {
+        console.error("Failed to fetch mentor students:", error);
+        if (!cancelled) {
+          setStudentsError(
+            error?.detail ||
+              error?.message ||
+              "Unable to load students from your assigned courses.",
+          );
+        }
+      } finally {
+        if (!cancelled) setStudentsLoading(false);
+      }
+    };
+
+    fetchStudents();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeSection]);
+
+  useEffect(() => {
     if (activeSection !== "assignments") return;
 
     const fetchAssignments = async () => {
@@ -146,17 +220,37 @@ function MentorDashboard() {
           getMentorCourses(),
         ]);
 
-        setAssignments(
-          Array.isArray(assignmentData)
-            ? assignmentData
-            : assignmentData.results || [],
-        );
+        const assignmentList = Array.isArray(assignmentData)
+          ? assignmentData
+          : assignmentData.results || [];
 
+        setAssignments(assignmentList);
         setPendingEvaluations(
           Array.isArray(pendingData) ? pendingData : pendingData.results || [],
         );
         setCourses(
           Array.isArray(courseData) ? courseData : courseData.results || [],
+        );
+
+        // Pending evaluations contains only ungraded submissions.
+        // Fetch each assignment's submissions to include previously graded work.
+        const submissionResponses = await Promise.all(
+          assignmentList.map((assignment) =>
+            getMentorAssignmentSubmissions(assignment.id),
+          ),
+        );
+
+        const allSubmissions = submissionResponses.flatMap((response) =>
+          Array.isArray(response) ? response : response.results || [],
+        );
+
+        setGradedSubmissions(
+          allSubmissions.filter(
+            (submission) =>
+              submission.is_graded === true ||
+              submission.status === "graded" ||
+              submission.status === "reviewed",
+          ),
         );
       } catch (error) {
         console.error("Failed to fetch mentor assignments:", error);
@@ -172,12 +266,124 @@ function MentorDashboard() {
     fetchAssignments();
   }, [activeSection]);
 
+  const handleViewStudentDetails = async (student) => {
+    setSelectedStudent(student);
+    setStudentDetails(null);
+    setDetailsError("");
+    setDetailsLoading(true);
+
+    try {
+      const data = await getMentorCourseStudentDetails(
+        student.course_id,
+        student.id,
+      );
+      setStudentDetails(data);
+    } catch (error) {
+      console.error("Failed to fetch student details:", error);
+      const detail = error?.detail || error?.message || error;
+      setDetailsError(
+        typeof detail === "string" ? detail : JSON.stringify(detail),
+      );
+    } finally {
+      setDetailsLoading(false);
+    }
+  };
+
+  const closeStudentDetails = () => {
+    setSelectedStudent(null);
+    setStudentDetails(null);
+    setDetailsError("");
+  };
+
   const handleAssignmentInput = (event) => {
     const { name, value, type, checked } = event.target;
     setAssignmentForm((current) => ({
       ...current,
       [name]: type === "checkbox" ? checked : value,
     }));
+  };
+
+  const openSubmission = (submission) => {
+    navigate(
+      `/mentor/assignments/${submission.assignment_id}/submissions/${submission.id}`,
+    );
+  };
+
+  const handleRequestResubmission = async (submission) => {
+    const studentName = submission.student?.name || "this student";
+    const confirmed = window.confirm(
+      `Request a new submission from ${studentName}? The current marks will be cleared and the student will be able to submit corrections.`,
+    );
+
+    if (!confirmed) return;
+
+    try {
+      setResubmissionLoadingId(submission.id);
+      await requestMentorResubmission(submission.assignment_id, submission.id);
+
+      // The backend clears the grade and changes the status to
+      // resubmission_requested, so this item is no longer graded.
+      setGradedSubmissions((current) =>
+        current.filter((item) => item.id !== submission.id),
+      );
+
+      const pendingData = await getMentorPendingEvaluations();
+      setPendingEvaluations(
+        Array.isArray(pendingData) ? pendingData : pendingData.results || [],
+      );
+
+      window.alert(
+        "Resubmission requested. The student can now submit corrections.",
+      );
+    } catch (error) {
+      const detail =
+        error?.detail || error?.message || "Unable to request resubmission.";
+      window.alert(
+        typeof detail === "string" ? detail : JSON.stringify(detail),
+      );
+    } finally {
+      setResubmissionLoadingId(null);
+    }
+  };
+
+  const resetAssignmentForm = () => {
+    setAssignmentForm({
+      title: "",
+      description: "",
+      course: "",
+      total_marks: 100,
+      passing_marks: 50,
+      due_date: "",
+      allow_resubmission: true,
+    });
+    setEditingAssignmentId(null);
+  };
+
+  const openEditAssignment = (assignment) => {
+    const dueDate = assignment.due_date ? new Date(assignment.due_date) : null;
+    const localDueDate =
+      dueDate && !Number.isNaN(dueDate.getTime())
+        ? new Date(dueDate.getTime() - dueDate.getTimezoneOffset() * 60000)
+            .toISOString()
+            .slice(0, 16)
+        : "";
+
+    setAssignmentForm({
+      title: assignment.title || "",
+      description: assignment.description || "",
+      course: String(
+        typeof assignment.course === "object"
+          ? assignment.course?.id || ""
+          : assignment.course || "",
+      ),
+      total_marks: assignment.total_marks ?? 100,
+      passing_marks: assignment.passing_marks ?? 50,
+      due_date: localDueDate,
+      allow_resubmission: Boolean(assignment.allow_resubmission),
+    });
+    setEditingAssignmentId(assignment.id);
+    setCreateAssignmentError("");
+    setShowAssignmentForm(true);
   };
 
   const handleCreateAssignment = async (event, status) => {
@@ -198,7 +404,7 @@ function MentorDashboard() {
 
     try {
       setCreatingAssignment(true);
-      await createMentorAssignment({
+      const payload = {
         ...assignmentForm,
         course: assignmentForm.course,
         total_marks: Number(assignmentForm.total_marks),
@@ -206,8 +412,13 @@ function MentorDashboard() {
         due_date: assignmentForm.due_date
           ? new Date(assignmentForm.due_date).toISOString()
           : null,
-        status,
-      });
+      };
+
+      if (editingAssignmentId) {
+        await updateMentorAssignment(editingAssignmentId, payload);
+      } else {
+        await createMentorAssignment({ ...payload, status });
+      }
 
       const [assignmentData, pendingData] = await Promise.all([
         getMentorAssignments(),
@@ -221,15 +432,7 @@ function MentorDashboard() {
       setPendingEvaluations(
         Array.isArray(pendingData) ? pendingData : pendingData.results || [],
       );
-      setAssignmentForm({
-        title: "",
-        description: "",
-        course: "",
-        total_marks: 100,
-        passing_marks: 50,
-        due_date: "",
-        allow_resubmission: true,
-      });
+      resetAssignmentForm();
       setShowAssignmentForm(false);
     } catch (error) {
       console.error("Failed to create assignment:", error);
@@ -239,68 +442,6 @@ function MentorDashboard() {
       );
     } finally {
       setCreatingAssignment(false);
-    }
-  };
-
-  const handleDeleteAssignment = async (assignment) => {
-    const confirmed = window.confirm(
-      `Are you sure you want to delete "${assignment.title}"?`,
-    );
-
-    if (!confirmed) return;
-
-    try {
-      setDeletingAssignmentId(assignment.id);
-      setDeleteAssignmentError("");
-
-      await deleteMentorAssignment(assignment.id);
-
-      const assignmentData = await getMentorAssignments();
-
-      setAssignments(
-        Array.isArray(assignmentData)
-          ? assignmentData
-          : assignmentData.results || [],
-      );
-    } catch (error) {
-      console.error("Failed to delete assignment:", error);
-
-      setDeleteAssignmentError(
-        error?.detail || error?.message || "Unable to delete assignment.",
-      );
-    } finally {
-      setDeletingAssignmentId(null);
-    }
-  };
-
-  const handlePublishAssignment = async (assignment) => {
-    const confirmed = window.confirm(
-      `Are you sure you want to publish "${assignment.title}"? Students will be able to see it.`,
-    );
-
-    if (!confirmed) return;
-
-    try {
-      setPublishingAssignmentId(assignment.id);
-      setDeleteAssignmentError("");
-
-      await publishMentorAssignment(assignment.id);
-
-      const assignmentData = await getMentorAssignments();
-
-      setAssignments(
-        Array.isArray(assignmentData)
-          ? assignmentData
-          : assignmentData.results || [],
-      );
-    } catch (error) {
-      console.error("Failed to publish assignment:", error);
-
-      setDeleteAssignmentError(
-        error?.detail || error?.message || "Unable to publish assignment.",
-      );
-    } finally {
-      setPublishingAssignmentId(null);
     }
   };
 
@@ -632,6 +773,7 @@ function MentorDashboard() {
                   type="button"
                   className="mentor-create-assignment-button"
                   onClick={() => {
+                    resetAssignmentForm();
                     setCreateAssignmentError("");
                     setShowAssignmentForm(true);
                   }}
@@ -671,11 +813,7 @@ function MentorDashboard() {
                       <p>Pending Reviews</p>
                     </div>
                   </div>
-                  {deleteAssignmentError && (
-                    <div className="mentor-form-error">
-                      {deleteAssignmentError}
-                    </div>
-                  )}
+
                   {assignments.length === 0 ? (
                     <div className="mentor-courses-message">
                       <ClipboardList size={35} />
@@ -705,37 +843,13 @@ function MentorDashboard() {
                             >
                               {assignment.status}
                             </span>
-
-                            {assignment.status === "draft" && (
-                              <button
-                                type="button"
-                                className="mentor-publish-assignment-button"
-                                onClick={() =>
-                                  handlePublishAssignment(assignment)
-                                }
-                                disabled={
-                                  publishingAssignmentId === assignment.id
-                                }
-                                title="Publish assignment"
-                              >
-                                {publishingAssignmentId === assignment.id
-                                  ? "Publishing..."
-                                  : "Publish"}
-                              </button>
-                            )}
-
                             <button
                               type="button"
-                              className="mentor-delete-assignment-button"
-                              onClick={() => handleDeleteAssignment(assignment)}
-                              disabled={deletingAssignmentId === assignment.id}
-                              title="Delete assignment"
-                              aria-label={`Delete ${assignment.title}`}
+                              className="mentor-draft-button"
+                              onClick={() => openEditAssignment(assignment)}
+                              aria-label={`Edit ${assignment.title}`}
                             >
-                              <Trash2 size={17} />
-                              {deletingAssignmentId === assignment.id
-                                ? "Deleting..."
-                                : ""}
+                              <Pencil size={15} /> Edit
                             </button>
                           </div>
 
@@ -786,23 +900,8 @@ function MentorDashboard() {
                     <div className="mentor-courses-grid">
                       {pendingEvaluations.map((submission) => (
                         <article
-                          className="mentor-course-card mentor-submission-card"
+                          className="mentor-course-card"
                           key={submission.id}
-                          role="button"
-                          tabIndex={0}
-                          onClick={() =>
-                            navigate(
-                              `/mentor/assignments/${submission.assignment_id}/submissions/${submission.id}`,
-                            )
-                          }
-                          onKeyDown={(event) => {
-                            if (event.key === "Enter" || event.key === " ") {
-                              event.preventDefault();
-                              navigate(
-                                `/mentor/assignments/${submission.assignment_id}/submissions/${submission.id}`,
-                              );
-                            }
-                          }}
                         >
                           <h3>{submission.student?.name || "Student"}</h3>
                           <p className="mentor-course-description">
@@ -818,8 +917,136 @@ function MentorDashboard() {
                                 : "Date unavailable"}
                             </span>
                           </div>
+                          <button
+                            type="button"
+                            className="mentor-create-assignment-button"
+                            onClick={() => openSubmission(submission)}
+                          >
+                            Review Submission
+                            <ArrowUpRight size={16} />
+                          </button>
                         </article>
                       ))}
+                    </div>
+                  )}
+
+                  <div
+                    className="mentor-section-heading"
+                    style={{ marginTop: "35px" }}
+                  >
+                    <div>
+                      <h2>Graded Submissions</h2>
+                      <p>Review previous evaluations or request corrections.</p>
+                    </div>
+                    <span className="mentor-course-count">
+                      {gradedSubmissions.length} Graded
+                    </span>
+                  </div>
+
+                  {gradedSubmissions.length === 0 ? (
+                    <div className="mentor-courses-message">
+                      <GraduationCap size={30} />
+                      <h3>No graded submissions</h3>
+                      <p>Evaluated student submissions will appear here.</p>
+                    </div>
+                  ) : (
+                    <div className="mentor-courses-grid">
+                      {gradedSubmissions.map((submission) => {
+                        const assignment = assignments.find(
+                          (item) =>
+                            String(item.id) ===
+                            String(submission.assignment_id),
+                        );
+                        const canRequestResubmission =
+                          Boolean(assignment?.allow_resubmission) &&
+                          assignment?.status !== "closed";
+
+                        return (
+                          <article
+                            className="mentor-course-card"
+                            key={submission.id}
+                          >
+                            <div className="mentor-course-card-top">
+                              <div className="mentor-course-icon">
+                                <GraduationCap size={24} />
+                              </div>
+                              <span className="mentor-course-status active">
+                                {submission.status || "graded"}
+                              </span>
+                            </div>
+
+                            <h3>{submission.student?.name || "Student"}</h3>
+                            <p className="mentor-course-description">
+                              {submission.student?.email ||
+                                "No email available"}
+                            </p>
+                            <p className="mentor-course-description">
+                              {submission.assignment_title ||
+                                assignment?.title ||
+                                "Assignment"}
+                            </p>
+
+                            <div className="mentor-course-meta">
+                              <span>
+                                Marks: {submission.marks_obtained ?? "—"}
+                                {assignment?.total_marks
+                                  ? ` / ${assignment.total_marks}`
+                                  : ""}
+                              </span>
+                              <span>
+                                {submission.reviewed_at
+                                  ? new Date(
+                                      submission.reviewed_at,
+                                    ).toLocaleDateString()
+                                  : submission.submitted_at
+                                    ? new Date(
+                                        submission.submitted_at,
+                                      ).toLocaleDateString()
+                                    : "Date unavailable"}
+                              </span>
+                            </div>
+
+                            {submission.feedback && (
+                              <p className="mentor-course-description">
+                                Feedback: {submission.feedback}
+                              </p>
+                            )}
+
+                            <div className="mentor-assignment-form-actions">
+                              <button
+                                type="button"
+                                className="mentor-draft-button"
+                                onClick={() => openSubmission(submission)}
+                              >
+                                View Details
+                              </button>
+
+                              {canRequestResubmission && (
+                                <button
+                                  type="button"
+                                  className="mentor-create-assignment-button"
+                                  disabled={
+                                    resubmissionLoadingId === submission.id
+                                  }
+                                  onClick={() =>
+                                    handleRequestResubmission(submission)
+                                  }
+                                >
+                                  {resubmissionLoadingId === submission.id
+                                    ? "Requesting..."
+                                    : "Request Resubmission"}
+                                </button>
+                              )}
+                            </div>
+
+                            {assignment && !assignment.allow_resubmission && (
+                              <small>
+                                Resubmission is disabled for this assignment.
+                              </small>
+                            )}
+                          </article>
+                        );
+                      })}
                     </div>
                   )}
                 </>
@@ -828,14 +1055,402 @@ function MentorDashboard() {
           )}
 
           {activeSection === "students" && (
-            <div className="mentor-page-heading">
-              <div>
-                <p className="mentor-eyebrow">MENTOR WORKSPACE</p>
-                <h1>Students</h1>
-                <p>Manage your students here.</p>
+            <section className="mentor-students-page">
+              <div className="mentor-page-heading">
+                <div>
+                  <p className="mentor-eyebrow">MENTOR WORKSPACE</p>
+                  <h1>Students</h1>
+                  <p>Students enrolled in your assigned courses.</p>
+                </div>
+                <div className="mentor-students-count">
+                  <strong>{mentorStudents.length}</strong>
+                  <span>Course enrollments</span>
+                </div>
               </div>
+
+              <div className="mentor-students-toolbar">
+                <div className="mentor-students-search">
+                  <Search size={17} />
+                  <input
+                    type="search"
+                    value={studentSearch}
+                    onChange={(event) => setStudentSearch(event.target.value)}
+                    placeholder="Search by student name or email..."
+                    aria-label="Search students"
+                  />
+                </div>
+                <select
+                  value={studentCourseFilter}
+                  onChange={(event) =>
+                    setStudentCourseFilter(event.target.value)
+                  }
+                  aria-label="Filter students by course"
+                >
+                  <option value="all">All assigned courses</option>
+                  {courses.map((course) => (
+                    <option key={course.id} value={String(course.id)}>
+                      {course.title || course.name || "Untitled course"}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {studentsLoading ? (
+                <div className="mentor-students-state">
+                  Loading your students...
+                </div>
+              ) : studentsError ? (
+                <div className="mentor-students-state error">
+                  {studentsError}
+                </div>
+              ) : (
+                (() => {
+                  const query = studentSearch.trim().toLowerCase();
+                  const filteredStudents = mentorStudents.filter((student) => {
+                    const name =
+                      `${student.first_name || ""} ${student.last_name || ""}`.trim();
+                    const matchesSearch =
+                      !query ||
+                      name.toLowerCase().includes(query) ||
+                      (student.username || "").toLowerCase().includes(query) ||
+                      (student.email || "").toLowerCase().includes(query);
+                    const matchesCourse =
+                      studentCourseFilter === "all" ||
+                      student.course_id === studentCourseFilter;
+                    return matchesSearch && matchesCourse;
+                  });
+
+                  return filteredStudents.length > 0 ? (
+                    <div className="mentor-students-table-wrap">
+                      <table className="mentor-students-table">
+                        <thead>
+                          <tr>
+                            <th>Student</th>
+                            <th>Email</th>
+                            <th>Course</th>
+                            <th>Enrolled</th>
+                            <th>Action</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {filteredStudents.map((student) => {
+                            const fullName =
+                              `${student.first_name || ""} ${student.last_name || ""}`.trim();
+                            return (
+                              <tr key={`${student.course_id}-${student.id}`}>
+                                <td>
+                                  <div className="mentor-student-identity">
+                                    <span className="mentor-student-avatar">
+                                      {(fullName || student.username || "S")
+                                        .charAt(0)
+                                        .toUpperCase()}
+                                    </span>
+                                    <div>
+                                      <strong>
+                                        {fullName ||
+                                          student.username ||
+                                          "Student"}
+                                      </strong>
+                                      <small>
+                                        @{student.username || "student"}
+                                      </small>
+                                    </div>
+                                  </div>
+                                </td>
+                                <td>{student.email || "—"}</td>
+                                <td>{student.course_title}</td>
+                                <td>
+                                  {student.enrolled_at
+                                    ? new Date(
+                                        student.enrolled_at,
+                                      ).toLocaleDateString()
+                                    : "—"}
+                                </td>
+                                <td>
+                                  <button
+                                    type="button"
+                                    className="mentor-view-details-button"
+                                    onClick={() =>
+                                      handleViewStudentDetails(student)
+                                    }
+                                  >
+                                    View Details
+                                  </button>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  ) : (
+                    <div className="mentor-students-state">
+                      {mentorStudents.length === 0
+                        ? "No students are currently enrolled in your assigned courses."
+                        : "No students match your search or selected course."}
+                    </div>
+                  );
+                })()
+              )}
+            </section>
+          )}
+
+          {selectedStudent && (
+            <div
+              className="mentor-modal-backdrop"
+              onMouseDown={(event) => {
+                if (event.target === event.currentTarget && !detailsLoading) {
+                  closeStudentDetails();
+                }
+              }}
+            >
+              <section
+                className="mentor-student-details-modal"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="mentor-student-details-title"
+              >
+                <div className="mentor-modal-heading">
+                  <div>
+                    <p className="mentor-eyebrow">STUDENT OVERVIEW</p>
+                    <h2 id="mentor-student-details-title">
+                      {studentDetails?.student?.full_name ||
+                        `${selectedStudent.first_name || ""} ${selectedStudent.last_name || ""}`.trim() ||
+                        selectedStudent.username ||
+                        "Student Details"}
+                    </h2>
+                    <p>
+                      {studentDetails?.course?.title ||
+                        selectedStudent.course_title}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    className="mentor-modal-close"
+                    aria-label="Close student details"
+                    onClick={closeStudentDetails}
+                  >
+                    <X size={20} />
+                  </button>
+                </div>
+
+                {detailsLoading ? (
+                  <div className="mentor-students-state">
+                    Loading student details...
+                  </div>
+                ) : detailsError ? (
+                  <div className="mentor-students-state error">
+                    {detailsError}
+                  </div>
+                ) : studentDetails ? (
+                  <div className="mentor-student-details-content">
+                    <section className="mentor-details-section">
+                      <h3>Student Profile</h3>
+                      <div className="mentor-details-profile">
+                        <span className="mentor-student-avatar">
+                          {(
+                            studentDetails.student?.full_name ||
+                            studentDetails.student?.username ||
+                            "S"
+                          )
+                            .charAt(0)
+                            .toUpperCase()}
+                        </span>
+                        <div>
+                          <strong>
+                            {studentDetails.student?.full_name ||
+                              studentDetails.student?.username ||
+                              "Student"}
+                          </strong>
+                          <span>
+                            @{studentDetails.student?.username || "—"}
+                          </span>
+                          <span>
+                            {studentDetails.student?.email ||
+                              "No email available"}
+                          </span>
+                        </div>
+                      </div>
+                    </section>
+
+                    <section className="mentor-details-section">
+                      <h3>Course Progress</h3>
+                      <div className="mentor-details-progress">
+                        <div className="mentor-details-progress-heading">
+                          <strong>Overall progress</strong>
+                          <strong>
+                            {studentDetails.progress?.percentage ?? 0}%
+                          </strong>
+                        </div>
+                        <div className="mentor-details-progress-track">
+                          <div
+                            className="mentor-details-progress-fill"
+                            style={{
+                              width: `${Math.min(100, Math.max(0, Number(studentDetails.progress?.percentage) || 0))}%`,
+                            }}
+                          />
+                        </div>
+                        <p>
+                          {studentDetails.progress?.completed_lessons ?? 0} of{" "}
+                          {studentDetails.progress?.total_lessons ?? 0} lessons
+                          completed
+                        </p>
+                      </div>
+                      <h4>Lessons</h4>
+                      {studentDetails.progress?.lessons?.length ? (
+                        <div className="mentor-details-list">
+                          {studentDetails.progress.lessons.map((lesson) => (
+                            <div
+                              className="mentor-details-list-item"
+                              key={lesson.id}
+                            >
+                              <div>
+                                <strong>
+                                  {lesson.title || "Untitled lesson"}
+                                </strong>
+                                <small>
+                                  {lesson.module_title || "Course lesson"}
+                                </small>
+                              </div>
+                              <span
+                                className={
+                                  lesson.completed ? "completed" : "pending"
+                                }
+                              >
+                                {lesson.completed
+                                  ? "Completed"
+                                  : "Not completed"}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="mentor-details-empty">
+                          No lesson details available.
+                        </p>
+                      )}
+                    </section>
+
+                    <section className="mentor-details-section">
+                      <h3>Quiz Performance</h3>
+                      {studentDetails.quizzes?.length ? (
+                        <div className="mentor-details-list">
+                          {studentDetails.quizzes.map((quiz, index) => {
+                            const result = quiz.result || {};
+                            const quizStatus =
+                              result.status || quiz.status || "not available";
+                            return (
+                              <article
+                                className="mentor-details-card"
+                                key={quiz.id || quiz.quiz_id || index}
+                              >
+                                <div className="mentor-details-card-heading">
+                                  <strong>
+                                    {quiz.title ||
+                                      quiz.quiz_title ||
+                                      `Quiz ${index + 1}`}
+                                  </strong>
+                                  <span
+                                    className={
+                                      quizStatus === "passed"
+                                        ? "completed"
+                                        : quizStatus === "failed"
+                                          ? "failed"
+                                          : "pending"
+                                    }
+                                  >
+                                    {quizStatus.replaceAll("_", " ")}
+                                  </span>
+                                </div>
+                                <p>
+                                  Score:{" "}
+                                  {result.obtained_marks ?? quiz.score ?? "—"} /{" "}
+                                  {result.total_marks ?? "—"}
+                                  {result.percentage != null
+                                    ? ` (${result.percentage}%)`
+                                    : ""}
+                                </p>
+                                <small>
+                                  {quiz.submitted_at
+                                    ? `Submitted: ${new Date(quiz.submitted_at).toLocaleString()}`
+                                    : "Not submitted"}
+                                </small>
+                              </article>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <p className="mentor-details-empty">
+                          No quiz attempts found.
+                        </p>
+                      )}
+                    </section>
+
+                    <section className="mentor-details-section">
+                      <h3>Assignments</h3>
+                      {studentDetails.assignments?.length ? (
+                        <div className="mentor-details-list">
+                          {studentDetails.assignments.map((assignment) => {
+                            const submission = assignment.submission;
+                            const status = !submission
+                              ? "pending"
+                              : submission.is_graded ||
+                                  submission.status === "graded"
+                                ? "graded"
+                                : submission.status || "submitted";
+                            return (
+                              <article
+                                className="mentor-details-card"
+                                key={assignment.id}
+                              >
+                                <div className="mentor-details-card-heading">
+                                  <strong>
+                                    {assignment.title || "Assignment"}
+                                  </strong>
+                                  <span
+                                    className={
+                                      status === "graded"
+                                        ? "completed"
+                                        : status === "pending"
+                                          ? "pending"
+                                          : ""
+                                    }
+                                  >
+                                    {status.replaceAll("_", " ")}
+                                  </span>
+                                </div>
+                                <p>
+                                  Marks: {submission?.marks_obtained ?? "—"} /{" "}
+                                  {assignment.total_marks ?? "—"}
+                                </p>
+                                {submission?.submitted_at && (
+                                  <small>
+                                    Submitted:{" "}
+                                    {new Date(
+                                      submission.submitted_at,
+                                    ).toLocaleString()}
+                                  </small>
+                                )}
+                                {submission?.feedback && (
+                                  <p>Feedback: {submission.feedback}</p>
+                                )}
+                              </article>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <p className="mentor-details-empty">
+                          No assignments found for this course.
+                        </p>
+                      )}
+                    </section>
+                  </div>
+                ) : null}
+              </section>
             </div>
           )}
+
+          {activeSection === "certificates" && <CertificateApprovals />}
 
           {showAssignmentForm && (
             <div
@@ -853,11 +1468,19 @@ function MentorDashboard() {
               >
                 <div className="mentor-modal-heading">
                   <div>
-                    <p className="mentor-eyebrow">NEW TASK</p>
+                    <p className="mentor-eyebrow">
+                      {editingAssignmentId ? "EDIT TASK" : "NEW TASK"}
+                    </p>
                     <h2 id="mentor-assignment-modal-title">
-                      Create Assignment
+                      {editingAssignmentId
+                        ? "Edit Assignment"
+                        : "Create Assignment"}
                     </h2>
-                    <p>Choose a course and provide the assignment details.</p>
+                    <p>
+                      {editingAssignmentId
+                        ? "Update the assignment details and resubmission settings."
+                        : "Choose a course and provide the assignment details."}
+                    </p>
                   </div>
                   <button
                     type="button"
@@ -975,28 +1598,34 @@ function MentorDashboard() {
                     >
                       Cancel
                     </button>
-                    <button
-                      type="button"
-                      className="mentor-draft-button"
-                      disabled={
-                        creatingAssignment ||
-                        !assignmentForm.title.trim() ||
-                        !assignmentForm.course
-                      }
-                      onClick={(event) =>
-                        handleCreateAssignment(event, "draft")
-                      }
-                    >
-                      {creatingAssignment ? "Saving..." : "Save Draft"}
-                    </button>
+                    {!editingAssignmentId && (
+                      <button
+                        type="button"
+                        className="mentor-draft-button"
+                        disabled={
+                          creatingAssignment ||
+                          !assignmentForm.title.trim() ||
+                          !assignmentForm.course
+                        }
+                        onClick={(event) =>
+                          handleCreateAssignment(event, "draft")
+                        }
+                      >
+                        {creatingAssignment ? "Saving..." : "Save Draft"}
+                      </button>
+                    )}
                     <button
                       type="submit"
                       className="mentor-create-assignment-button"
                       disabled={creatingAssignment || courses.length === 0}
                     >
                       {creatingAssignment
-                        ? "Publishing..."
-                        : "Publish Assignment"}
+                        ? editingAssignmentId
+                          ? "Saving..."
+                          : "Publishing..."
+                        : editingAssignmentId
+                          ? "Save Changes"
+                          : "Publish Assignment"}
                     </button>
                   </div>
                 </form>

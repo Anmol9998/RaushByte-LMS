@@ -6,14 +6,15 @@ from rest_framework import generics, status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
+
 from drf_spectacular.utils import extend_schema, OpenApiParameter
 from drf_spectacular.types import OpenApiTypes
 
-
 from enrollments.models import Enrollment
+from progress.models import QuizCompletion
 from progress.services import (
     get_or_create_progress,
-    increment_progress,
+    recalculate_progress,
 )
 from quizzes.models import (
     QuizAttempt,
@@ -28,6 +29,9 @@ from .serializers import (
     ErrorResponseSerializer,
 )
 
+PASSING_PERCENTAGE = 50
+
+
 class QuizAttemptListCreateView(generics.ListCreateAPIView):
     serializer_class = QuizAttemptSerializer
 
@@ -41,13 +45,12 @@ class QuizAttemptListCreateView(generics.ListCreateAPIView):
             .order_by("-started_at")
         )
 
-        # Students can only see their own attempts.
+        user = self.request.user
+
         if not (
-            self.request.user.is_staff
-            or self.request.user.is_superuser
-            or getattr(self.request.user, "role", None) == "admin"
+            user.is_staff or user.is_superuser or getattr(user, "role", None) == "admin"
         ):
-            queryset = queryset.filter(student=self.request.user)
+            queryset = queryset.filter(student=user)
 
         quiz_id = self.request.query_params.get("quiz_id")
 
@@ -79,7 +82,6 @@ class QuizAttemptDetailView(generics.RetrieveUpdateDestroyAPIView):
         return [IsAdminRole()]
 
 
-
 class SubmitQuizView(APIView):
     permission_classes = [IsAuthenticated]
 
@@ -88,7 +90,7 @@ class SubmitQuizView(APIView):
         summary="Submit a quiz attempt",
         description=(
             "Grades the student's answers, calculates the quiz result, "
-            "updates the attempt status, and increments course progress."
+            "updates the attempt status, and recalculates course progress."
         ),
         parameters=[
             OpenApiParameter(
@@ -137,9 +139,9 @@ class SubmitQuizView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        answers = StudentAnswer.objects.filter(
-            quiz_attempt=attempt
-        ).select_related("question")
+        answers = StudentAnswer.objects.filter(quiz_attempt=attempt).select_related(
+            "question"
+        )
 
         total_questions = attempt.quiz.questions.count()
 
@@ -154,9 +156,7 @@ class SubmitQuizView(APIView):
 
         # Grade every submitted answer.
         for answer in answers:
-            selected_ids = set(
-                answer.selected_options.values_list("id", flat=True)
-            )
+            selected_ids = set(answer.selected_options.values_list("id", flat=True))
 
             correct_ids = set(
                 answer.question.options.filter(
@@ -168,33 +168,24 @@ class SubmitQuizView(APIView):
             is_correct = bool(correct_ids) and selected_ids == correct_ids
 
             answer.is_correct = is_correct
-            answer.marks_obtained = (
-                answer.question.marks if is_correct else 0
-            )
+            answer.marks_obtained = answer.question.marks if is_correct else 0
 
-            answer.save(
-                update_fields=["is_correct", "marks_obtained"]
-            )
+            answer.save(update_fields=["is_correct", "marks_obtained"])
 
             if is_correct:
                 correct_answers += 1
                 obtained_marks += answer.question.marks
 
-        # Calculate the final result after grading every answer.
+        # Calculate the final result.
         wrong_answers = total_questions - correct_answers
 
-        total_marks = sum(
-            question.marks
-            for question in attempt.quiz.questions.all()
-        )
+        total_marks = sum(question.marks for question in attempt.quiz.questions.all())
 
-        percentage = (
-            (obtained_marks / total_marks) * 100
-            if total_marks > 0
-            else 0
-        )
+        percentage = (obtained_marks / total_marks) * 100 if total_marks > 0 else 0
 
-        status_result = "passed" if percentage >= 40 else "failed"
+        # Passing threshold: 50%.
+        passed = percentage >= PASSING_PERCENTAGE
+        status_result = "passed" if passed else "failed"
 
         # Mark the attempt as submitted.
         attempt.status = "submitted"
@@ -202,6 +193,7 @@ class SubmitQuizView(APIView):
         attempt.submitted_at = timezone.now()
         attempt.save()
 
+        # Save or update the quiz result.
         result, created = QuizResult.objects.update_or_create(
             quiz_attempt=attempt,
             defaults={
@@ -215,28 +207,37 @@ class SubmitQuizView(APIView):
             },
         )
 
+        # Find the student's enrollment.
         enrollment = get_object_or_404(
             Enrollment,
             student=attempt.student,
             course=attempt.quiz.module.course,
+            is_active=True,
         )
 
-        progress = get_or_create_progress(enrollment)
+        # Create quiz completion only when the student passes.
+        completion, completion_created = QuizCompletion.objects.get_or_create(
+            enrollment=enrollment,
+            quiz=attempt.quiz,
+            defaults={
+                "is_active": passed,
+            },
+        )
 
-        if created:
-            increment_progress(
-                progress,
-                "completed_quizzes",
-            )
+        # Update an existing completion if its status changes.
+        if not completion_created and completion.is_active != passed:
+            completion.is_active = passed
+            completion.save(update_fields=["is_active"])
+
+        # Recalculate progress from actual completion records.
+        progress = get_or_create_progress(enrollment)
+        recalculate_progress(progress)
 
         response_data = {
             "message": "Quiz submitted successfully.",
             "quiz_attempt": str(attempt.id),
             "result_id": str(result.id),
-            "student": (
-                attempt.student.get_full_name()
-                or attempt.student.username
-            ),
+            "student": (attempt.student.get_full_name() or attempt.student.username),
             "course": attempt.quiz.module.course.title,
             "quiz": attempt.quiz.title,
             "total_questions": total_questions,

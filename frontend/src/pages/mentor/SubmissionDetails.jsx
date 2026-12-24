@@ -18,6 +18,13 @@ function SubmissionDetails() {
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
+  const totalMarks = Number(
+    submission?.assignment?.total_marks ??
+      submission?.total_marks ??
+      submission?.assignment_total_marks ??
+      100,
+  );
+
   useEffect(() => {
     const fetchSubmission = async () => {
       try {
@@ -31,7 +38,9 @@ function SubmissionDetails() {
         setFeedback(data.feedback ?? "");
       } catch (err) {
         console.error("Failed to fetch submission:", err);
-        setError("Unable to load submission details.");
+        setError(
+          err?.detail || err?.message || "Unable to load submission details.",
+        );
       } finally {
         setLoading(false);
       }
@@ -43,8 +52,15 @@ function SubmissionDetails() {
   const handleGradeSubmission = async (event) => {
     event.preventDefault();
 
-    if (marks === "" || Number(marks) < 0) {
+    const numericMarks = Number(marks);
+
+    if (marks === "" || !Number.isFinite(numericMarks)) {
       setError("Please enter valid marks.");
+      return;
+    }
+
+    if (numericMarks < 0 || numericMarks > totalMarks) {
+      setError(`Marks must be between 0 and ${totalMarks}.`);
       return;
     }
 
@@ -53,26 +69,34 @@ function SubmissionDetails() {
       setError("");
       setSuccess("");
 
-      await gradeMentorSubmission(assignmentId, submissionId, {
-        marks_obtained: Number(marks),
-        feedback,
-        status: "graded",
-      });
+      const updatedSubmission = await gradeMentorSubmission(
+        assignmentId,
+        submissionId,
+        {
+          marks_obtained: numericMarks,
+          feedback: feedback.trim(),
+          status: "graded",
+        },
+      );
 
-      setSuccess("Submission graded successfully.");
       setSubmission((previous) => ({
         ...previous,
-        marks_obtained: Number(marks),
-        feedback,
+        ...updatedSubmission,
+        marks_obtained: numericMarks,
+        feedback: feedback.trim(),
         status: "graded",
         is_graded: true,
       }));
+
+      setSuccess("Submission graded successfully.");
     } catch (err) {
       console.error("Failed to grade submission:", err);
+
       setError(
         err?.detail ||
           err?.message ||
-          "Unable to grade this submission. Please check the marks and try again.",
+          err?.marks_obtained?.[0] ||
+          "Unable to grade this submission. Please check the entered marks.",
       );
     } finally {
       setGrading(false);
@@ -91,7 +115,9 @@ function SubmissionDetails() {
     return (
       <div className="submission-details-page">
         <p className="submission-error">{error}</p>
+
         <button
+          type="button"
           className="submission-back-button"
           onClick={() => navigate("/mentor-dashboard")}
         >
@@ -105,6 +131,7 @@ function SubmissionDetails() {
     <main className="submission-details-page">
       <div className="submission-details-container">
         <button
+          type="button"
           className="submission-back-button"
           onClick={() => navigate("/mentor-dashboard")}
         >
@@ -114,21 +141,36 @@ function SubmissionDetails() {
         <header className="submission-header">
           <div>
             <p className="submission-eyebrow">ASSIGNMENT EVALUATION</p>
+
             <h1>{submission.assignment_title || "Student Submission"}</h1>
+
             <p>Review the student's work and provide marks and feedback.</p>
           </div>
 
           <span
             className={`submission-status ${
-              submission.is_graded ? "graded" : "pending"
+              submission.is_graded || submission.status === "graded"
+                ? "graded"
+                : "pending"
             }`}
           >
-            {submission.is_graded ? "Graded" : "Pending Evaluation"}
+            {submission.is_graded || submission.status === "graded"
+              ? "Graded"
+              : "Pending Evaluation"}
           </span>
         </header>
 
-        {error && <div className="submission-alert error">{error}</div>}
-        {success && <div className="submission-alert success">{success}</div>}
+        {error && (
+          <div className="submission-alert error" role="alert">
+            {error}
+          </div>
+        )}
+
+        {success && (
+          <div className="submission-alert success" role="status">
+            {success}
+          </div>
+        )}
 
         <section className="submission-panel">
           <h2>Student Information</h2>
@@ -167,6 +209,7 @@ function SubmissionDetails() {
           {submission.file && (
             <div className="submission-file">
               <span>Attached File</span>
+
               <a
                 href={submission.file}
                 target="_blank"
@@ -181,23 +224,30 @@ function SubmissionDetails() {
         <section className="submission-panel">
           <h2>Evaluation</h2>
 
+          <p>
+            Maximum marks: <strong>{totalMarks}</strong>
+          </p>
+
           <form onSubmit={handleGradeSubmission}>
             <div className="submission-form-group">
               <label htmlFor="marks">Marks Obtained</label>
+
               <input
                 id="marks"
                 type="number"
                 min="0"
+                max={totalMarks}
                 step="any"
                 value={marks}
                 onChange={(event) => setMarks(event.target.value)}
-                placeholder="Enter marks"
+                placeholder={`Enter marks (0-${totalMarks})`}
                 required
               />
             </div>
 
             <div className="submission-form-group">
               <label htmlFor="feedback">Feedback</label>
+
               <textarea
                 id="feedback"
                 rows="5"
@@ -212,7 +262,11 @@ function SubmissionDetails() {
               className="submission-grade-button"
               disabled={grading}
             >
-              {grading ? "Submitting..." : "Submit Grade"}
+              {grading
+                ? "Submitting..."
+                : submission.is_graded || submission.status === "graded"
+                  ? "Update Grade"
+                  : "Submit Grade"}
             </button>
           </form>
         </section>

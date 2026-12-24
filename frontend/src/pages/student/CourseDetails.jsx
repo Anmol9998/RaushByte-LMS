@@ -29,6 +29,8 @@ import {
   getCourseById,
   getModules,
   getLessons,
+  getLessonCompletions,
+  completeLesson,
 } from "../../services/modules/courses.service";
 
 import "./CourseDetails.css";
@@ -104,8 +106,13 @@ function CourseDetails() {
   const [selectedLesson, setSelectedLesson] = useState(null);
 
   const [isEnrolled, setIsEnrolled] = useState(false);
+  const [enrollmentId, setEnrollmentId] = useState(null);
   const [enrolling, setEnrolling] = useState(false);
   const [enrollmentMessage, setEnrollmentMessage] = useState("");
+
+  const [completedLessons, setCompletedLessons] = useState([]);
+  const [completingLesson, setCompletingLesson] = useState(false);
+  const [completionMessage, setCompletionMessage] = useState("");
 
   const [quizzesByModule, setQuizzesByModule] = useState({});
   const [quizLoading, setQuizLoading] = useState(false);
@@ -125,6 +132,9 @@ function CourseDetails() {
       setSelectedLesson(null);
       setQuizzesByModule({});
       setIsEnrolled(false);
+      setEnrollmentId(null);
+      setCompletedLessons([]);
+      setCompletionMessage("");
 
       try {
         const courseData = await getCourseById(courseId);
@@ -133,27 +143,30 @@ function CourseDetails() {
 
         setCourse(courseData);
 
-        let alreadyEnrolled = false;
+        let currentEnrollment = null;
 
         try {
           const enrollmentData = await getMyEnrollments();
           const enrollmentList = getList(enrollmentData);
 
-          alreadyEnrolled = enrollmentList.some(
-            (enrollment) =>
-              String(enrollment.course?.id ?? enrollment.course) ===
-                String(courseId) && enrollment.is_active !== false,
-          );
+          currentEnrollment =
+            enrollmentList.find(
+              (enrollment) =>
+                String(enrollment.course?.id ?? enrollment.course) ===
+                  String(courseId) && enrollment.is_active !== false,
+            ) || null;
         } catch (enrollmentError) {
           console.error("Failed to load enrollment status:", enrollmentError);
         }
 
         if (!isMounted) return;
 
+        const alreadyEnrolled = Boolean(currentEnrollment);
         setIsEnrolled(alreadyEnrolled);
 
-        // Do not request curriculum for an unenrolled student.
         if (!alreadyEnrolled) return;
+
+        setEnrollmentId(String(currentEnrollment.id));
 
         const { courseModules, courseLessons } =
           await getCourseCurriculum(courseId);
@@ -162,6 +175,27 @@ function CourseDetails() {
 
         setModules(courseModules);
         setLessons(courseLessons);
+
+        try {
+          const completionData = await getLessonCompletions(
+            currentEnrollment.id,
+          );
+          const completionList = getList(completionData);
+          if (isMounted) {
+            setCompletedLessons(
+              completionList
+                .filter((item) => item.is_active !== false)
+                .map((item) => String(item.lesson?.id ?? item.lesson)),
+            );
+          }
+        } catch (completionError) {
+          console.error("Failed to load lesson completions:", completionError);
+          if (isMounted) {
+            setCurriculumError(
+              "Lessons loaded, but completion status could not be loaded. Please refresh the page.",
+            );
+          }
+        }
 
         if (courseModules.length > 0) {
           setExpandedModules([String(courseModules[0].id)]);
@@ -233,6 +267,23 @@ function CourseDetails() {
     try {
       await enrollInCourse(courseId);
 
+      // Fetch the created enrollment so completion records can be linked to it.
+      const enrollmentData = await getMyEnrollments();
+      const enrollmentList = getList(enrollmentData);
+      const currentEnrollment = enrollmentList.find(
+        (enrollment) =>
+          String(enrollment.course?.id ?? enrollment.course) ===
+            String(courseId) && enrollment.is_active !== false,
+      );
+
+      if (!currentEnrollment?.id) {
+        throw new Error(
+          "Enrollment was created, but its ID could not be found.",
+        );
+      }
+
+      setEnrollmentId(String(currentEnrollment.id));
+      setCompletedLessons([]);
       setIsEnrolled(true);
       setEnrollmentMessage("You have successfully enrolled in this course!");
 
@@ -242,6 +293,14 @@ function CourseDetails() {
 
         setModules(courseModules);
         setLessons(courseLessons);
+
+        const completionData = await getLessonCompletions(currentEnrollment.id);
+        const completionList = getList(completionData);
+        setCompletedLessons(
+          completionList
+            .filter((item) => item.is_active !== false)
+            .map((item) => String(item.lesson?.id ?? item.lesson)),
+        );
 
         if (courseModules.length > 0) {
           setExpandedModules([String(courseModules[0].id)]);
@@ -281,6 +340,36 @@ function CourseDetails() {
     } finally {
       setEnrolling(false);
       setQuizLoading(false);
+    }
+  };
+
+  // Persist lesson completion and update the UI after the API succeeds.
+  const handleCompleteLesson = async () => {
+    if (!selectedLesson || !enrollmentId || completingLesson) return;
+
+    const lessonId = String(selectedLesson.id);
+    if (completedLessons.includes(lessonId)) return;
+
+    setCompletingLesson(true);
+    setCompletionMessage("");
+
+    try {
+      await completeLesson(enrollmentId, lessonId);
+      setCompletedLessons((previous) =>
+        previous.includes(lessonId) ? previous : [...previous, lessonId],
+      );
+      setCompletionMessage("Lesson completed successfully!");
+    } catch (completionError) {
+      console.error("Failed to complete lesson:", completionError);
+      const detail =
+        completionError?.detail ||
+        completionError?.message ||
+        "Unable to mark this lesson as complete. Please try again.";
+      setCompletionMessage(
+        Array.isArray(detail) ? detail.join(" ") : String(detail),
+      );
+    } finally {
+      setCompletingLesson(false);
     }
   };
 
@@ -343,6 +432,25 @@ function CourseDetails() {
           <span className="lesson-type-label">
             {contentType?.toUpperCase()}
           </span>
+
+          <div className="lesson-completion-action">
+            {completedLessons.includes(String(selectedLesson.id)) ? (
+              <span className="lesson-completed-badge">
+                <CheckCircle size={18} />
+                Completed
+              </span>
+            ) : (
+              <button
+                type="button"
+                className="complete-lesson-button"
+                onClick={handleCompleteLesson}
+                disabled={completingLesson}
+              >
+                {completingLesson ? "Saving..." : "Mark as Complete"}
+              </button>
+            )}
+            {completionMessage && <p role="status">{completionMessage}</p>}
+          </div>
 
           {["pdf", "ppt"].includes(contentType) && fileUrl && (
             <div className="lesson-file-info">
@@ -622,6 +730,9 @@ function CourseDetails() {
                           moduleLessons.map((lesson) => {
                             const isSelected =
                               String(selectedLesson?.id) === String(lesson.id);
+                            const isCompleted = completedLessons.includes(
+                              String(lesson.id),
+                            );
 
                             return (
                               <button
@@ -644,12 +755,17 @@ function CourseDetails() {
                                   </span>
                                 </div>
 
-                                {isSelected && (
+                                {isCompleted ? (
+                                  <CheckCircle
+                                    size={19}
+                                    className="lesson-completed-icon"
+                                  />
+                                ) : isSelected ? (
                                   <CheckCircle
                                     size={18}
                                     className="lesson-selected-icon"
                                   />
-                                )}
+                                ) : null}
                               </button>
                             );
                           })

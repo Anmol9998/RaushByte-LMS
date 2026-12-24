@@ -5,6 +5,11 @@ from rest_framework.pagination import PageNumberPagination
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from django.db import transaction
+from enrollments.models import Enrollment
+from progress.models import AssignmentCompletion
+from progress.services import get_or_create_progress, recalculate_progress
+
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import (
     extend_schema,
@@ -359,6 +364,7 @@ class GradeSubmissionView(APIView):
     permission_classes = [IsMentor]
     serializer_class = GradeSubmissionSerializer
 
+    @transaction.atomic
     def post(self, request, assignment_id, submission_id):
         assignment = _get_mentor_assignment(request.user, assignment_id)
 
@@ -381,12 +387,7 @@ class GradeSubmissionView(APIView):
             )
 
         serializer = self.serializer_class(data=request.data)
-
-        if not serializer.is_valid():
-            return Response(
-                serializer.errors,
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+        serializer.is_valid(raise_exception=True)
 
         marks = serializer.validated_data["marks_obtained"]
 
@@ -396,17 +397,49 @@ class GradeSubmissionView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        try:
+            enrollment = Enrollment.objects.get(
+                student=submission.student,
+                course=assignment.course,
+                is_active=True,
+            )
+        except Enrollment.DoesNotExist:
+            return Response(
+                {"detail": "Student enrollment for this course was not found."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
         submission.marks_obtained = marks
         submission.feedback = serializer.validated_data.get("feedback", "")
         submission.status = "graded"
         submission.is_graded = True
         submission.reviewed_by = request.user
         submission.reviewed_at = timezone.now()
-
         submission.save()
 
+        passed = marks >= assignment.passing_marks
+
+        completion, created = AssignmentCompletion.objects.get_or_create(
+            enrollment=enrollment,
+            assignment=assignment,
+            defaults={"is_active": passed},
+        )
+
+        if not created and completion.is_active != passed:
+            completion.is_active = passed
+            completion.save(update_fields=["is_active"])
+
+        progress = get_or_create_progress(enrollment)
+        recalculate_progress(progress)
+
         return Response(
-            AssignmentSubmissionSerializer(submission).data,
+            {
+                "message": "Submission graded successfully.",
+                "passed": passed,
+                "passing_marks": assignment.passing_marks,
+                "progress": str(progress.progress_percentage),
+                "submission": AssignmentSubmissionSerializer(submission).data,
+            },
             status=status.HTTP_200_OK,
         )
 

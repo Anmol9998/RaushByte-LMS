@@ -677,3 +677,46 @@
     flex-direction: column;
   }
 }
+
+/* Lesson completion */
+
+.lesson-completion-action {
+  margin-top: 22px;
+}
+
+.complete-lesson-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px 20px;
+  border: none;
+  border-radius: 8px;
+  background: #f97316;
+  color: #fff;
+  font-weight: 650;
+  cursor: pointer;
+  transition: 0.2s ease;
+}
+
+.complete-lesson-button:hover {
+  background: #ea580c;
+}
+
+.complete-lesson-button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.lesson-completed-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: #22c55e;
+  font-weight: 700;
+}
+
+.lesson-completed-icon {
+  color: #22c55e;
+  margin-left: auto;
+  flex-shrink: 0;
+}

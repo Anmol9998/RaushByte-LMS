@@ -20,6 +20,8 @@ import { getCourses } from "../../services/modules/courses.service";
 import { getMyEnrollments } from "../../services/modules/enrollment.service";
 import { getStudentAssignments } from "../../services/modules/assignments.service";
 
+import Certificates from "./Certificates";
+
 import {
   getMySubmissions,
   submitAssignment,
@@ -437,7 +439,15 @@ function Dashboard() {
             Explore Courses
           </NavLink>
 
-          <a href="#certificates" onClick={(event) => event.preventDefault()}>
+          <a
+            href="#certificates"
+            className={activeSection === "certificates" ? "active" : ""}
+            onClick={(event) => {
+              event.preventDefault();
+              setActiveSection("certificates");
+              closeAssignment();
+            }}
+          >
             <Award size={19} />
             Certificates
           </a>
@@ -967,6 +977,8 @@ function Dashboard() {
             )}
           </section>
         )}
+        {/* CERTIFICATES */}
+        {activeSection === "certificates" && <Certificates />}
       </section>
     </main>
   );

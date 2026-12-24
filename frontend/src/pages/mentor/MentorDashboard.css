@@ -1362,3 +1362,322 @@
   outline: 2px solid #2563eb;
   outline-offset: 3px;
 }
+
+/* Mentor Students Section */
+.mentor-students-page {
+  width: 100%;
+}
+
+.mentor-students-page .mentor-page-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 20px;
+  margin-bottom: 28px;
+}
+
+.mentor-students-count {
+  display: flex;
+  flex-direction: column;
+  padding: 15px 22px;
+  border: 1px solid #263d5b;
+  border-radius: 12px;
+  background: #10233d;
+}
+
+.mentor-students-count strong {
+  color: #fb923c;
+  font-size: 25px;
+}
+
+.mentor-students-count span {
+  color: #94a3b8;
+  font-size: 12px;
+}
+
+.mentor-students-toolbar {
+  display: flex;
+  gap: 14px;
+  margin-bottom: 22px;
+}
+
+.mentor-students-search {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  gap: 10px;
+  padding: 0 14px;
+  border: 1px solid #334b68;
+  border-radius: 9px;
+  background: #0d2039;
+  color: #94a3b8;
+}
+
+.mentor-students-search input {
+  width: 100%;
+  padding: 13px 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: #f8fafc;
+}
+
+.mentor-students-toolbar select {
+  min-width: 190px;
+  padding: 12px;
+  border: 1px solid #334b68;
+  border-radius: 9px;
+  background: #0d2039;
+  color: #f8fafc;
+}
+
+.mentor-students-table-wrap {
+  overflow-x: auto;
+  border: 1px solid #263d5b;
+  border-radius: 12px;
+  background: #10233d;
+}
+
+.mentor-students-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+.mentor-students-table th,
+.mentor-students-table td {
+  padding: 16px;
+  border-bottom: 1px solid #263d5b;
+  color: #cbd5e1;
+  font-size: 13px;
+}
+
+.mentor-students-table th {
+  color: #94a3b8;
+  font-weight: 600;
+  background: #0d2039;
+}
+
+.mentor-students-table tbody tr:hover {
+  background: rgba(37, 99, 235, 0.08);
+}
+
+.mentor-student-identity {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.mentor-student-identity div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.mentor-student-identity strong {
+  color: #f8fafc;
+}
+
+.mentor-student-identity small {
+  color: #94a3b8;
+}
+
+.mentor-student-avatar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: rgba(249, 115, 22, 0.18);
+  color: #fb923c;
+  font-weight: 700;
+}
+
+.mentor-students-state {
+  padding: 35px 20px;
+  border: 1px solid #263d5b;
+  border-radius: 12px;
+  background: #10233d;
+  color: #94a3b8;
+  text-align: center;
+}
+
+.mentor-students-state.error {
+  color: #f87171;
+}
+
+@media (max-width: 650px) {
+  .mentor-students-page .mentor-page-heading,
+  .mentor-students-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .mentor-students-toolbar select {
+    width: 100%;
+  }
+}
+
+/* Student details action and modal */
+.mentor-view-details-button {
+  padding: 8px 14px;
+  border: 1px solid #f97316;
+  border-radius: 7px;
+  background: rgba(249, 115, 22, 0.12);
+  color: #fb923c;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.mentor-view-details-button:hover {
+  background: #f97316;
+  color: #fff;
+}
+.mentor-student-details-modal {
+  width: min(850px, 95vw);
+  max-height: 90vh;
+  overflow-y: auto;
+  padding: 28px;
+  border: 1px solid #263d5b;
+  border-radius: 16px;
+  background: #10233d;
+  color: #f8fafc;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.4);
+}
+.mentor-student-details-content {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  margin-top: 24px;
+}
+.mentor-details-section {
+  padding: 20px;
+  border: 1px solid #263d5b;
+  border-radius: 12px;
+  background: #0d2039;
+}
+.mentor-details-section h3 {
+  margin: 0 0 18px;
+  color: #fb923c;
+  font-size: 17px;
+}
+.mentor-details-section h4 {
+  margin: 20px 0 12px;
+  color: #e2e8f0;
+  font-size: 14px;
+}
+.mentor-details-profile {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+}
+.mentor-details-profile > div:last-child {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.mentor-details-profile strong {
+  font-size: 16px;
+}
+.mentor-details-profile span,
+.mentor-details-empty {
+  color: #94a3b8;
+  font-size: 13px;
+}
+.mentor-details-progress-heading {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 10px;
+  font-size: 14px;
+}
+.mentor-details-progress-heading strong:last-child {
+  color: #fb923c;
+}
+.mentor-details-progress-track {
+  height: 9px;
+  overflow: hidden;
+  border-radius: 10px;
+  background: #263d5b;
+}
+.mentor-details-progress-fill {
+  height: 100%;
+  border-radius: 10px;
+  background: #f97316;
+  transition: width 0.3s ease;
+}
+.mentor-details-progress p {
+  margin-top: 9px;
+  color: #94a3b8;
+  font-size: 12px;
+}
+.mentor-details-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.mentor-details-list-item,
+.mentor-details-card {
+  padding: 13px;
+  border: 1px solid #263d5b;
+  border-radius: 9px;
+  background: #10233d;
+}
+.mentor-details-list-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+.mentor-details-list-item > div {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.mentor-details-list-item small,
+.mentor-details-card small {
+  color: #94a3b8;
+}
+.mentor-details-card p {
+  margin: 9px 0 0;
+  color: #cbd5e1;
+  font-size: 13px;
+}
+.mentor-details-card-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+.mentor-details-card-heading strong {
+  color: #f8fafc;
+}
+.mentor-details-list-item span,
+.mentor-details-card-heading span {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: capitalize;
+}
+.mentor-details-section .completed {
+  color: #4ade80;
+}
+.mentor-details-section .pending {
+  color: #fbbf24;
+}
+.mentor-details-section .failed {
+  color: #f87171;
+}
+@media (max-width: 600px) {
+  .mentor-student-details-modal {
+    padding: 18px;
+  }
+  .mentor-details-section {
+    padding: 14px;
+  }
+  .mentor-details-list-item,
+  .mentor-details-card-heading {
+    align-items: flex-start;
+  }
+}
